@@ -135,3 +135,5 @@ coverage/
 # AI agents, SDD
 #---------------------
 *.atl/
+# Local Pi runtime state
+.atl/
