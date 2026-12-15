@@ -1,0 +1,732 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[english]{babel}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{babel,positioning,arrows.meta,shapes.geometric,fit,calc,backgrounds}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.25}
+
+% ---------- TikZ styles ----------
+\tikzset{
+  box/.style={rectangle,rounded corners=3pt,draw=black!70,fill=blue!8,
+    minimum width=2.6cm,minimum height=1cm,align=center,font=\small,inner sep=4pt},
+  core/.style={box,fill=orange!22},
+  ext/.style={box,fill=gray!15,dashed},
+  good/.style={box,fill=green!14},
+  bad/.style={box,fill=red!12},
+  warn/.style={box,fill=yellow!25},
+  store/.style={cylinder,shape border rotate=90,aspect=0.25,draw=black!70,
+    fill=green!12,minimum height=1.4cm,minimum width=2.4cm,align=center,font=\small},
+  decision/.style={diamond,aspect=2,draw=black!70,fill=yellow!22,align=center,
+    font=\small,inner sep=1pt},
+  arr/.style={-{Stealth[length=2.6mm]},thick,black!75},
+  darr/.style={{Stealth[length=2.6mm]}-{Stealth[length=2.6mm]},thick,black!75},
+  msg/.style={-{Stealth[length=2.4mm]},thick},
+  lab/.style={font=\scriptsize,align=center,fill=white,inner sep=1pt},
+}
+
+\title{\textbf{Spectrum Monitoring Platform}\\[4pt]
+\Large Conceptual document: purpose, design and decisions}
+\author{English version}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent This document describes, from a strictly conceptual point of view, how the spectrum monitoring platform of Colombia's radio-spectrum regulatory body was conceived: why it exists, whom it serves, what it aims to achieve, which design decisions were made and why, which problems appeared and how they were solved, and what its current limits are. It contains no source code and no references to repository files. The field sensor node (its hardware and embedded software) is treated only as an external actor with which the platform communicates.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Context and problem}
+% =====================================================================
+The radio spectrum is a finite public resource. For services such as broadcasting, digital television or mobile communications to coexist without interfering with one another, each transmitter receives a license that fixes its frequency, the bandwidth it may occupy and the power it may transmit with. The regulatory body is responsible for verifying that what is actually transmitted over the air matches what was authorized.
+
+Verifying this by \emph{measuring} requires radio-frequency equipment deployed at different places, operated for long periods, with its data consolidated and analyzed consistently. Doing it manually and in a scattered way is slow, expensive and hard to audit. The platform exists to turn that work into a continuous, centralized process: a person configures measurements from the web, a network of sensors measures the spectrum, the data is organized and preserved, and an analysis module turns measurements into interpretable compliance results.
+
+\begin{center}
+\fbox{\parbox{0.9\linewidth}{\textbf{Central idea.} The platform connects people, radio-frequency sensors, a historical database and a regulatory analysis, turning spectrum measurements into operational monitoring and compliance reports.}}
+\end{center}
+
+% =====================================================================
+\section{Purpose}
+% =====================================================================
+The purpose of the platform is \textbf{to give the regulatory body a single tool to operate a network of spectrum sensors, observe the spectrum live, plan and run measurement campaigns, and obtain technical evidence about compliance with licensing conditions}.
+
+Beyond displaying data, the system aims to shorten the distance between a raw measurement and a decision: a result should state clearly whether an emission \emph{complies}, is \emph{out of parameters} or has \emph{no associated license}.
+
+% =====================================================================
+\section{Objectives}
+% =====================================================================
+\subsection{General objective}
+To provide an institutional web platform that makes it possible to operate radio-frequency sensors, receive and preserve their measurements, visualize them in real time and produce regulatory compliance reports from measurement campaigns.
+
+\subsection{Specific objectives}
+\begin{enumerate}
+  \item \textbf{Manage the sensor and antenna network}: register, query, modify and remove sensors and antennas, and associate with each sensor the antennas it has available.
+  \item \textbf{Know the state of the network at all times}: show where each sensor is, whether it is active or disconnected and how its resources are doing (battery, temperature, processor, memory, signal).
+  \item \textbf{Enable immediate measurements}: let a person choose a sensor and an antenna, define the acquisition parameters and see the spectrum, its evolution over time and, when applicable, the demodulated audio.
+  \item \textbf{Enable planned measurements}: schedule campaigns with dates, hours, intervals and spectral parameters, assign them to one or more sensors and run them autonomously.
+  \item \textbf{Preserve history}: store status, locations and measurements so they can be queried and reused in later analyses.
+  \item \textbf{Detect and record operational alerts}: identify sensors that stop reporting, resource or temperature problems, and keep a historical record.
+  \item \textbf{Generate compliance reports}: detect the emissions present in a campaign, measure their parameters and compare them with the license information of the territory where the measurement took place.
+  \item \textbf{Control access}: authenticate people with their institutional identity and limit sensitive functions according to role.
+  \item \textbf{Operate reliably on the institution's infrastructure}: deploy on a private institutional server with a reproducible configuration.
+\end{enumerate}
+
+% =====================================================================
+\section{Target audience}
+% =====================================================================
+The platform is designed for the regulatory body's internal staff; it is not a public-access tool. Two profiles are distinguished.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.85\linewidth}{!}{%
+\begin{tikzpicture}
+  \draw[rounded corners=6pt,fill=orange!12,draw=black!60] (0,0) rectangle (12,6.6);
+  \node[font=\bfseries] at (6,6.15) {Administrative profile (adds the following)};
+  \node[align=center,font=\small,text width=10cm] at (6,5.0) {Antenna catalog management $\cdot$ sensor management\\ account and role administration $\cdot$ global system parameters};
+  \draw[rounded corners=6pt,fill=blue!10,draw=black!60] (0.6,0.5) rectangle (11.4,3.9);
+  \node[font=\bfseries] at (6,3.45) {Technical / operator profile};
+  \node[align=center,font=\small,text width=9.6cm] at (6,2.0) {Device and map consultation $\cdot$ live monitoring\\ campaign creation and follow-up $\cdot$ alert review\\ compliance report consultation};
+\end{tikzpicture}}
+\caption{User profiles and available functions. The administrative profile includes everything in the technical profile.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Technical staff or operators}: everyday use. They monitor, create campaigns, review alerts and consult results.
+  \item \textbf{Administrative staff}: in addition to the above, they maintain the platform's resources (antennas, sensors, accounts, parameters).
+  \item \textbf{Secondary actors}: field sensors (which consume configurations and deliver data) and supporting services (institutional identity, license information and regulatory location data).
+\end{itemize}
+
+The intended context of use is a \emph{monitoring station} with a desktop screen, which explains several interface decisions (Section~\ref{sec:limits}).
+
+% =====================================================================
+\section{Scope}
+% =====================================================================
+\textbf{In scope (protagonists)}: the web interface, the coordination service (sensor and antenna management, users and access, ingestion, real time, campaigns, alerts, reports), the historical database and deployment. The spectral analysis service is described in summary form, as a supporting service.
+
+\textbf{Out of scope of this document}: the field sensor node (its radio-frequency hardware and internal software). The platform sees it as a box that receives measurement orders and returns status, location, spectrum and audio.
+
+% =====================================================================
+\section{Conceptual view of the system}
+% =====================================================================
+The system was conceived as three main pieces, plus a database and two external services, around a clear flow: \emph{configure $\rightarrow$ measure $\rightarrow$ preserve $\rightarrow$ analyze $\rightarrow$ report}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[ext] (user) at (0,0) {Platform\\users};
+  \node[box] (ui) at (3.6,0) {Web interface};
+  \node[core,minimum width=3cm,minimum height=1.4cm] (core) at (8,0) {Coordination\\service};
+  \node[box] (ana) at (12.6,0) {Spectral\\analysis service};
+  \node[ext] (idp) at (3.6,3) {Institutional\\identity};
+  \node[ext] (sens) at (8,3.2) {RF sensors\\in the field};
+  \node[store] (db) at (8,-3.2) {Historical\\database};
+  \node[store] (lic) at (12.6,-3.2) {Licenses and\\regulatory location};
+
+  \draw[darr] (user) -- (ui);
+  \draw[darr] (ui) -- node[lab,above]{requests /\\real time} (core);
+  \draw[darr] (core) -- node[lab,above]{measurements /\\results} (ana);
+  \draw[darr] (core) -- (db);
+  \draw[arr] (lic) -- (ana);
+  \draw[arr] (lic.west) to[bend left=15] (core.south east);
+  \draw[darr] (sens) -- node[lab,right]{configuration,\\status, spectrum, audio} (core);
+  \draw[arr] (idp) -- node[lab,above,sloped]{sign-in} (ui);
+  \draw[arr] (idp) to[bend left=18] node[lab,above,sloped]{validates} (core);
+\end{tikzpicture}}
+\caption{Overview: actors, platform pieces and the data flowing between them.}
+\label{fig:architecture}
+\end{figure}
+
+\begin{description}
+  \item[Web interface.] Where people work: maps, sensor status, live monitoring, campaigns, alerts, reports and configuration. It is not just presentation: it contains navigation logic, institutional sign-in, the real-time connection and the scientific visualization of data.
+  \item[Coordination service.] The center of the system. It authenticates, manages sensors and antennas, prepares measurement orders, receives what sensors send, stores it, notifies the interface of every change, detects alerts, coordinates reports and runs automatic maintenance tasks. It is not a mere persistence layer.
+  \item[Spectral analysis service.] Interprets measurements: detects emissions, measures their parameters and, when license information exists, states whether they comply.
+  \item[Historical database.] Preserves identities, configuration, time series of status and measurements, campaigns and report summaries.
+\end{description}
+
+\subsection{From data to report}
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.9cm]
+  \node[box] (a) {1. Person\\configures};
+  \node[box,right=of a] (b) {2. Sensor\\measures};
+  \node[box,right=of b] (c) {3. Coordination\\stores and notifies};
+  \node[box,right=of c] (d) {4. Analysis\\detects and compares};
+  \node[good,right=of d] (e) {5. Compliance\\report};
+  \foreach \i/\j in {a/b,b/c,c/d,d/e} \draw[arr] (\i) -- (\j);
+  \node[font=\scriptsize,below=0.35cm of a] {web};
+  \node[font=\scriptsize,below=0.35cm of b] {field};
+  \node[font=\scriptsize,below=0.35cm of c] {server};
+  \node[font=\scriptsize,below=0.35cm of d] {server};
+  \node[font=\scriptsize,below=0.35cm of e] {web};
+\end{tikzpicture}}
+\caption{Journey of information from configuration to report.}
+\end{figure}
+
+% =====================================================================
+\section{Design decisions and their rationale}
+% =====================================================================
+This section gathers the decisions that shaped the system. Where the project documentation explicitly states the reason, it is presented as such; where the reason is reconstructed from the system's behavior, it is marked as \emph{inferred reasoning}.
+
+\subsection{General architecture decisions}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decision} & \textbf{Alternative} & \textbf{Rationale} \\
+\midrule
+Centralized platform with distributed sensors & Operating each device independently & A single place to configure, observe and consolidate data from many sensors; evidence ends up in one historical store. \\
+Three pieces (interface, coordination, analysis) & A single block & Separating responsibilities allows each piece to evolve and be deployed separately, and lets the analysis use an environment suited to scientific computing \emph{(inferred reasoning)}. \\
+Monolithic, well-modularized coordination service & Many microservices & Lower operational complexity for the team and infrastructure; the cost is that it scales vertically (see limitations). \\
+Independent analysis service & Analysis inside the coordination service & Spectral analysis has its own rate of change and its own load; it is invoked only when a report is needed. \\
+Sensors periodically query their orders and campaigns & The server pushes orders to each sensor & The sensor always initiates communication, which simplifies connectivity from the field \emph{(inferred reasoning)}. Trade-off: a campaign may take one cycle to arrive. \\
+Deployment on a private institutional server using containers & Public Internet service & Sensitive data and operations for the institution; reproducible, portable configuration across environments. \\
+A single entry point (reverse proxy) & Exposing each service separately & Unifies routes to the interface and coordination service and lets the same build work in any environment. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Data decisions}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decision} & \textbf{Alternative} & \textbf{Rationale} \\
+\midrule
+Server-based relational database (PostgreSQL) & Single-file database (SQLite) & The initial one approached a practical limit near 2~GB, with degradation and lock-ups; it did not handle concurrent writes from several sensors and the interface well. Migration removed the limit and brought full transactions and complex queries. \\
+Time-series extension (TimescaleDB), optional in development and recommended in production & Ordinary tables & Sensor status grows endlessly; partitioning by time, compressing and retaining old data keeps performance. Making it optional in development avoids imposing complexity on whoever is just testing. \\
+Progressive migration & Full rewrite & The connection was changed first, then the models, then the routes, keeping compatibility with existing data formats. \\
+Caching each campaign's report result & Always recomputing & A report is expensive; reuse avoids repeating analysis \emph{(inferred reasoning)}. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Real-time communication decisions}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decision} & \textbf{Alternative} & \textbf{Rationale} \\
+\midrule
+Persistent connection (WebSocket) to notify the interface & Periodic polling & Data flows continuously during monitoring; polling creates unnecessary traffic and latency. The server notifies only when something is new. \\
+Separate channel for demodulated audio & One channel for everything & Audio needs lower latency and higher frequency, and not every monitoring session includes it; separating it avoids overloading the data channel. \\
+Extended timeouts (one hour) on server and proxy & Default values (30--60 s) & Reports combine large historical queries and analysis, and exceeded default timeouts. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Interface decisions}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decision} & \textbf{Alternative} & \textbf{Rationale} \\
+\midrule
+Single-page, component-based web application (React with static typing) & Traditional pages & Mature component model, efficient updates under frequent data and fewer errors thanks to typing. \\
+Scientific charting library (Plotly) & Generic charts & Spectrum needs thousands of points, interactive zoom, scientific axes and real-time performance. \\
+Splitting that library into an independent download & A single bundle & It is the heaviest dependency (about 3~MB); splitting it speeds up the first load of screens that do not chart spectrum. \\
+Interactive map (Leaflet) & Proprietary map service & Lightweight geospatial visualization with color-coded status markers. \\
+Agile development tooling (Vite, Tailwind) & Heavier alternatives & Fast reload and visual consistency without maintaining separate stylesheets. \\
+Institutional sign-in (Azure AD) & Own accounts for everyone & Institutional requirement: use existing corporate credentials. A local administrative access is kept for service accounts. \\
+Relative addresses toward the coordination service & Absolute addresses & Avoid mixed-content blocking under HTTPS and let one build serve development, private network and production. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Analysis decisions (summary)}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decision} & \textbf{Alternative} & \textbf{Rationale} \\
+\midrule
+Noise threshold adapted locally & A single global threshold & Noise is not flat across the spectrum; adapting the threshold avoids missing weak emissions \emph{(inferred reasoning)}. \\
+Three analysis modes & A single mode & They answer three questions: what is there, what is at a given frequency, and what complies with what is licensed. \\
+Compare licenses only within the queried municipality & Compare against the whole country & Avoids false matches with unrelated transmitters. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Operational decision: automatic maintenance}
+A periodic check (every 30 seconds) examines how long ago each sensor last reported. If it exceeds an inactivity threshold, the sensor is marked as disconnected and the interface is notified. The reason is trust: without it, failed sensors kept appearing as active and gave a false impression of operation.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.8\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[good,minimum width=3cm] (on) at (0,0) {Active sensor};
+  \node[bad,minimum width=3cm] (off) at (9,0) {Disconnected sensor};
+  \draw[arr] (on.north east) to[bend left=25] node[lab,above]{No report beyond the threshold\\(check every 30 s)} (off.north west);
+  \draw[arr] (off.south west) to[bend left=25] node[lab,below]{A new report is received} (on.south east);
+  \node[warn,minimum width=3.4cm] (al) at (4.5,-2.4) {Alert recorded and\\interface notified};
+  \draw[arr,dashed] (off.south) to[out=-90,in=0] (al.east);
+\end{tikzpicture}}
+\caption{Automatic validation of sensor status.}
+\end{figure}
+
+% =====================================================================
+\section{Conceptual operation by module}
+% =====================================================================
+
+\subsection{The user interface}
+The user signs in with their institutional identity, the session is validated and they reach a main panel. From a side menu they access the tasks; visible options depend on the role.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.85\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[core,minimum width=3.2cm,minimum height=1.3cm] (m) at (0,0) {Side menu\\(by role)};
+  \node[box] (n1) at (-5.2,3.2) {Home\\map and statistics};
+  \node[box] (n2) at (0,3.8) {Devices\\sensors and antennas};
+  \node[box] (n3) at (5.2,3.2) {Live\\monitoring};
+  \node[box] (n4) at (-5.2,-3.2) {Campaigns};
+  \node[box] (n5) at (0,-3.8) {Alerts};
+  \node[ext] (n6) at (5.2,-3.2) {Configuration\\(administration only)};
+  \foreach \n in {n1,n2,n3,n4,n5,n6} \draw[arr] (m) -- (\n);
+  \node[box,fill=blue!4,font=\scriptsize] (aud) at (8.6,0.2) {Audio\\(within monitoring)};
+  \draw[arr,dashed] (n3) -- (aud);
+\end{tikzpicture}}
+\caption{Navigation structure of the interface.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Home}: map with the location and status of all sensors and general statistics (active sensors, ongoing campaigns, recent alerts).
+  \item \textbf{Devices}: list and map of the network, with color-coded status and technical detail of each sensor; it is the entry point to start a monitoring session.
+  \item \textbf{Live monitoring}: immediate measurement (see below).
+  \item \textbf{Campaigns}: scheduling, follow-up and data consultation of planned measurements.
+  \item \textbf{Alerts}: chronological incidents with filters by sensor, type and dates, linked to sensor data and, when applicable, to reports.
+  \item \textbf{Configuration}: antenna catalog, users and global parameters.
+  \item \textbf{Audio}: player for the demodulated AM/FM signal with its modulation metrics, as part of monitoring.
+\end{itemize}
+
+\textbf{Main visualizations.} The interface uses four visual languages: (i)~the \emph{power spectrum}, showing how much power there is at each frequency; (ii)~the \emph{waterfall}, which adds time to reveal intermittent signals and occupancy changes; (iii)~the \emph{sensor map}, colored by status (green active, red disconnected, yellow warning); and (iv)~\emph{audio metrics}, such as AM modulation depth or FM excursion.
+
+\subsection{Sensor and antenna management}
+Managing the sensor network is one of the platform's reasons for being. Conceptually, the platform keeps three distinct things about each sensor, and it is worth not confusing them:
+\begin{itemize}
+  \item \textbf{What is registered} (administrative): identity, name, reference location and administrative status, defined by an administrator.
+  \item \textbf{What is configured} (operational): the active acquisition parameters and the assigned campaigns.
+  \item \textbf{What is observed} (telemetry): resource status, actual location and measurements reported by the sensor itself.
+\end{itemize}
+The difference between what is registered and what is observed is what makes anomalies detectable: a sensor registered at one place that reports another position, or an ``active'' sensor that stopped reporting.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[core,minimum width=3.6cm,minimum height=1.5cm] (se) at (5,0) {\textbf{Sensor}\\unique identity,\\reference location};
+  \node[box,minimum width=3.6cm,minimum height=1.5cm] (an) at (12.5,0) {\textbf{Antenna}\\type, frequency range,\\gain, inventory};
+  \node[box,minimum width=3.4cm,minimum height=1.5cm] (cf) at (0,-3.6) {\textbf{Acquisition}\\\textbf{configuration}};
+  \node[good,minimum width=3.8cm,minimum height=1.5cm] (da) at (5.2,-3.6) {\textbf{Telemetry and data}\\status, location,\\measurements, alerts};
+  \node[box,fill=orange!18,minimum width=3.4cm,minimum height=1.5cm] (ca) at (11.6,-3.6) {\textbf{Campaign}\\planned measurement};
+  \draw[darr] (se) -- node[lab,above]{N : M\\(with port and\\active/inactive state)} (an);
+  \draw[darr] (se) -- node[lab,left]{1 : N} (cf);
+  \draw[darr] (se) -- node[lab,right]{1 : N} (da);
+  \draw[darr] (se) -- node[lab,above right]{N : M} (ca);
+  \draw[darr,dashed] (ca) -- node[lab,below=3pt]{measurements may be\\linked to a campaign} (da);
+\end{tikzpicture}}
+\caption{Conceptual relationships around a sensor.}
+\end{figure}
+
+\textbf{Antennas.} They are managed as an independent catalog with type, frequency range, gain and inventory code, validating fields on creation or edit. A sensor may have several antennas connected to different ports, and the same antenna may be reused on other sensors. When starting a measurement the person explicitly chooses the antenna (port), so the catalog conditions which frequency ranges make sense to measure.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.8cm]
+  \node[box] (a) {1. Sensor\\registration};
+  \node[box,right=of a] (b) {2. Associate\\antennas};
+  \node[box,right=of b] (c) {3. Operation:\\reports status\\and location};
+  \node[box,right=of c] (d) {4. Use: monitoring\\and campaigns};
+  \node[box,right=of d] (e) {5. Maintenance\\or removal};
+  \foreach \i/\j in {a/b,b/c,c/d,d/e} \draw[arr] (\i) -- (\j);
+  \node[font=\scriptsize,below=0.3cm of a] {administrator};
+  \node[font=\scriptsize,below=0.3cm of c] {the sensor, continuously};
+  \node[font=\scriptsize,below=0.3cm of d] {operators};
+  \node[font=\scriptsize,below=0.3cm of e] {administrator};
+\end{tikzpicture}}
+\caption{Life cycle of a sensor within the platform.}
+\end{figure}
+
+\textbf{What the platform can do with a sensor.} Besides managing it (create, query by identifier or by its unique identity, modify and remove), it can \emph{control it remotely}: send a scan configuration, order it to stop acquisition and save its active configuration. These orders are not ``pushed'' directly to the device: the coordination service makes them available and the sensor picks them up on its next query, while the interface is notified of the change in real time.
+
+\textbf{Integrity rules that support management.}
+\begin{itemize}
+  \item A sensor's identity is unique; data from an unregistered sensor is rejected, so registration is the condition for the platform to recognize it.
+  \item The sensor--antenna and campaign--sensor relationships do not allow duplicates.
+  \item Changes that affect several tables (for example, assigning sensors to a campaign) are executed transactionally.
+\end{itemize}
+
+\textbf{Network visibility.} For the operator, management materializes in two views: the map (location and color by status) and the list (status, location and antennas), with access to each sensor's technical detail and status history, and the direct ``start monitoring'' action. Operational status stays trustworthy thanks to the periodic check described in the decisions section.
+
+\subsection{Live monitoring}
+This is the central flow for an immediate measurement: choose a sensor, choose an antenna, define parameters (frequency range, measurement type, gains, bandwidth, resolution), start, observe and, when finished, decide whether to stop or to keep that configuration as a campaign.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small]
+  \node[ext,minimum width=2.6cm] (h0) at (0,0) {Operator};
+  \node[box,minimum width=2.6cm] (h1) at (4.2,0) {Web\\interface};
+  \node[core,minimum width=2.8cm] (h2) at (8.6,0) {Coordination\\service};
+  \node[ext,minimum width=2.6cm] (h3) at (13,0) {RF sensor};
+  \foreach \x in {0,4.2,8.6,13} \draw[dashed,gray] (\x,-0.8) -- (\x,-10.2);
+  \draw[msg] (0,-1.5) -- node[lab,above,text width=3.6cm]{Defines parameters\\and starts} (4.2,-1.5);
+  \draw[msg] (4.2,-2.7) -- node[lab,above,text width=3.8cm]{Requests the acquisition} (8.6,-2.7);
+  \node[warn,font=\scriptsize,text width=3.3cm] at (8.6,-3.8) {Stores the active configuration and makes it available};
+  \draw[msg] (13,-5.0) -- node[lab,above,text width=3.8cm]{Periodically queries\\its configuration} (8.6,-5.0);
+  \draw[msg] (8.6,-6.0) -- node[lab,above,text width=3.8cm]{Delivers the\\configuration} (13,-6.0);
+  \draw[msg] (13,-7.1) -- node[lab,above,text width=3.8cm]{Sends spectrum,\\status, GPS and audio} (8.6,-7.1);
+  \node[warn,font=\scriptsize,text width=3.3cm] at (8.6,-8.0) {Stores the data};
+  \draw[msg] (8.6,-8.9) -- node[lab,above,text width=3.8cm]{Notifies in real time} (4.2,-8.9);
+  \draw[msg] (4.2,-9.8) -- node[lab,above,text width=3.6cm]{Spectrum, waterfall\\and audio} (0,-9.8);
+\end{tikzpicture}}
+\caption{Sequence of a live monitoring session. The sensor queries its orders; the server notifies the interface.}
+\end{figure}
+
+\subsection{Measurement campaigns}
+A campaign is a \textbf{planned} measurement: name, start and end dates, operating hours, interval between measurements, spectral parameters (frequency range, bandwidth, resolution, preset) and assigned sensors. It can be created, queried, updated, deleted, started and stopped. Data captured during a campaign remains associated with it and is the \emph{main source} for compliance reports.
+
+The physical sensor queries its assigned campaigns and receives, for each one, all the information needed to run it without human intervention. If there are no campaigns it receives an empty list; if the sensor is not registered, it is informed. Some parameters may arrive without a value, so the sensor must validate them before measuring.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[box] (s) {Scheduled};
+  \node[box,right=1.6cm of s] (a) {Active};
+  \node[box,right=1.6cm of a] (r) {Running};
+  \node[good,right=1.6cm of r] (c) {Completed};
+  \node[bad,below=1.9cm of a,xshift=2.0cm] (x) {Cancelled};
+  \draw[arr] (s) -- (a);
+  \draw[arr] (a) -- (r);
+  \draw[arr] (r) -- (c);
+  \draw[arr,dashed] (s) |- (x);
+  \draw[arr,dashed] (a) -- (x);
+  \draw[arr,dashed] (r) |- (x);
+  \node[lab,below=0.15cm of s] {manual or date-based start};
+  \node[lab,above=0.15cm of c] {automatic closing\\of expired campaigns};
+\end{tikzpicture}}
+\caption{Conceptual life cycle of a campaign (states: scheduled, active, running, completed, cancelled).}
+\end{figure}
+
+\subsection{Alerts}
+The coordination service detects and records operational alerts: disconnected or delayed sensors, resource problems, temperature and system events. They are stored historically per sensor and communicated to the interface. From an alert it is possible to reach the data that explains it and, if it is tied to a campaign, its report.
+
+\subsection{Demodulated audio}
+When a measurement includes AM or FM demodulation, the platform relays the audio to the interface over an independent, low-latency channel, and the person can listen to it while observing the spectrum, together with modulation metrics (depth in AM, excursion in FM). A simulator also exists that generates synthetic spectrum and audio to test this flow without hardware.
+
+\subsection{Data persistence}
+Persistence is the platform's institutional memory: today's measurement is tomorrow's evidence. It was therefore designed around three criteria: \emph{do not lose data}, \emph{be able to query it by sensor and by time}, and \emph{be able to grow without degrading}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[box,text width=6.2cm,minimum height=2.4cm,align=left] (d1) at (0,0) {\textbf{Identity and access}\\ users, roles,\\ action audit log};
+  \node[box,text width=6.2cm,minimum height=2.4cm,align=left] (d2) at (7.4,0) {\textbf{Sensors and configuration}\\ sensors, antennas, their relationship,\\ acquisition parameters};
+  \node[box,fill=green!14,text width=6.2cm,minimum height=2.4cm,align=left] (d3) at (0,-3.4) {\textbf{Field data (time series)}\\ sensor status, locations,\\ spectrum measurements, alerts};
+  \node[box,fill=orange!18,text width=6.2cm,minimum height=2.4cm,align=left] (d4) at (7.4,-3.4) {\textbf{Campaigns and reports}\\ campaigns and assigned sensors,\\ cached compliance reports,\\ global parameters};
+  \draw[darr] (d2) -- (d3);
+  \draw[darr] (d2) -- (d4);
+  \draw[darr] (d3) -- (d4);
+  \draw[arr] (d1) -- (d2);
+\end{tikzpicture}}
+\caption{Information domains of the platform.}
+\end{figure}
+
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.6cm}p{2.9cm}p{2.5cm}X@{}}
+\toprule
+\textbf{Information} & \textbf{Nature} & \textbf{Growth} & \textbf{How it is queried} \\
+\midrule
+Users and roles & Master data & Low & At each sign-in and in account administration \\
+Sensors, antennas and their relationship & Master data & Low & Frequent reads by the interface; administrative edits \\
+Acquisition configuration & Configuration & Low & Queried by the sensor and the interface (the current one) \\
+Sensor status & Time series & Very high & Latest status per sensor; history by time range \\
+GPS locations & Time series & High & Latest location; history \\
+Spectrum measurements & Bulky time series & High & Latest measurement, by time range and by campaign \\
+Alerts & Event & Medium & By sensor, type and dates \\
+Campaigns and assignments & Operational & Low & By the interface and by each assigned sensor \\
+Cached reports & Derived & Low & One per campaign \\
+Global parameters & Key--value & Minimal & Read \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.9cm]
+  \node[box] (a) {Data arrival\\(sensor)};
+  \node[box,right=of a] (b) {Sensor identity\\validation};
+  \node[store,right=of b] (c) {Historical\\write};
+  \node[box,right=of c] (d) {Automatic compression\\and retention};
+  \node[good,right=of d] (e) {Query: latest data,\\range, campaign};
+  \foreach \i/\j in {a/b,b/c,c/d,d/e} \draw[arr] (\i) -- (\j);
+  \node[box,fill=orange!18,below=1.0cm of d] (f) {Reports\\(cache per campaign)};
+  \draw[arr] (e) |- (f);
+\end{tikzpicture}}
+\caption{Life cycle of a data item in the platform.}
+\end{figure}
+
+\textbf{Key persistence decisions.}
+\begin{itemize}
+  \item \textbf{Server-based relational engine with full transactions} (ACID) so that operations touching several tables are all-or-nothing, and with a connection \emph{pool} to serve the interface and all sensors in parallel.
+  \item \textbf{Time series}: information that grows without stopping is organized by time, with indexes by sensor and timestamp; this speeds up the query ``this sensor's data in this interval'' and enables compression and retention. Sensor status, the fastest-growing table, is already treated this way; measurements and locations are the next candidates.
+  \item \textbf{Report cache}: each campaign's compliance result is kept, avoiding repeating a costly analysis.
+  \item \textbf{Traceability}: the action log ties each operation to a person and a moment.
+  \item \textbf{Progressive migration} from the original single-file database, keeping compatibility with existing data formats.
+\end{itemize}
+
+\subsection{Users, roles and access control}
+Users are the other axis of management. The platform separates \emph{who you are} (authentication) from \emph{what you may do} (authorization).
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.8cm]
+  \node[ext] (u) at (0,0) {Platform\\user};
+  \node[box] (l) at (3.4,0) {Sign-in\\screen};
+  \node[ext] (az) at (7.4,1.6) {Institutional identity\\portal\\(corporate credential)};
+  \node[box] (lo) at (7.4,-1.6) {Local administrative\\access\\(service accounts)};
+  \node[core] (co) at (11.8,0) {Coordination service\\validates and issues session};
+  \node[box] (ro) at (16.2,0) {Role assigned\\in database};
+  \node[good] (me) at (20.2,0) {Menu and functions\\by role};
+  \draw[arr] (u) -- (l);
+  \draw[arr] (l) -- (az);
+  \draw[arr] (l) -- (lo);
+  \draw[arr] (az) -- (co);
+  \draw[arr] (lo) -- (co);
+  \draw[arr] (co) -- (ro);
+  \draw[arr] (ro) -- (me);
+\end{tikzpicture}}
+\caption{Authentication and authorization flow.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Institutional authentication}: people sign in with their corporate credentials through a standard federated-identity protocol; the platform validates what the identity provider issues and keeps its own session. This avoids creating an additional account and password for each person.
+  \item \textbf{Local administrative access}: exists for service accounts, with passwords stored in protected form.
+  \item \textbf{Roles}: two profiles, technician and administrator, assigned in the database. Only the administrative profile can manage antennas, sensors, users and global parameters.
+  \item \textbf{User management}: the administrative profile creates, modifies and deactivates accounts, and assigns roles.
+  \item \textbf{Two layers of defense}: the interface hides what the role cannot use, but definitive authorization must be applied in the coordination service; each request automatically carries its credential.
+  \item \textbf{Consistency across tabs}: sign-in, sign-out and credential renewal propagate across open tabs.
+  \item \textbf{Traceability and private network}: actions are logged with user and timestamp, and deployment on the institutional network without public access is part of the security model.
+\end{itemize}
+
+\subsection{Analysis service (summary)}
+Spectral analysis is a supporting service, not the center of the platform. From the platform's point of view it is enough to know that:
+\begin{itemize}
+  \item It receives a spectrum measurement (power versus frequency) and returns \emph{emissions}: detected signals with their center frequency, bandwidth and level. It detects using a noise floor that adapts locally, so as not to confuse noise with signal.
+  \item It operates in three modes: list all emissions, verify specific frequencies, or evaluate compliance.
+  \item In compliance mode it compares each emission with the license that corresponds to it in the queried municipality, within configurable frequency and bandwidth tolerances, and the power against the nominal value. If there is no match, the emission is left as \emph{no associated license}.
+  \item It also estimates an approximate field strength using an idealized model; it does not replace a calibrated on-site measurement.
+\end{itemize}
+What matters to the platform is its \emph{contract}: it is invoked synchronously from the coordination service, and its result is integrated into the report and cached.
+
+\subsection{Reports}
+A report answers a regulator's question: \emph{does what was measured in this campaign match what was authorized?} It is requested from a campaign's view or from an alert tied to it, and it is computed, not archived in advance.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small]
+  \node[ext,minimum width=2.4cm] (h0) at (0,0) {Platform\\user};
+  \node[box,minimum width=2.4cm] (h1) at (4.2,0) {Web\\interface};
+  \node[core,minimum width=2.6cm] (h2) at (8.6,0) {Coordination\\service};
+  \node[store,minimum width=2.4cm,minimum height=1.3cm] (h3) at (13,0) {Database};
+  \node[box,minimum width=2.4cm] (h4) at (17.2,0) {Analysis\\service};
+  \foreach \x in {0,4.2,8.6,13,17.2} \draw[dashed,gray] (\x,-1.0) -- (\x,-10.6);
+  \draw[msg] (0,-1.6) -- node[lab,above,text width=3.4cm]{Requests a campaign's\\report} (4.2,-1.6);
+  \draw[msg] (4.2,-2.6) -- node[lab,above,text width=3.6cm]{Request (long wait\\allowed)} (8.6,-2.6);
+  \draw[msg] (8.6,-3.6) -- node[lab,above,text width=3.6cm]{Reads the campaign's\\measurements} (13,-3.6);
+  \draw[msg,dashed] (13,-4.4) -- node[lab,above,text width=3.6cm]{Measurements} (8.6,-4.4);
+  \node[warn,font=\scriptsize,text width=3.4cm] at (8.6,-5.4) {Validates regulatory location (municipality, department)};
+  \draw[msg] (8.6,-6.5) -- node[lab,above,text width=3.6cm]{Measurements and\\location} (17.2,-6.5);
+  \draw[msg,dashed] (17.2,-7.4) -- node[lab,above,text width=3.6cm]{Emissions and\\evaluation} (8.6,-7.4);
+  \draw[msg] (8.6,-8.3) -- node[lab,above,text width=3.6cm]{Stores result\\in cache} (13,-8.3);
+  \draw[msg,dashed] (8.6,-9.2) -- node[lab,above,text width=3.6cm]{Structured report} (4.2,-9.2);
+  \draw[msg,dashed] (4.2,-10.1) -- node[lab,above,text width=3.6cm]{Interpretable\\conclusions} (0,-10.1);
+\end{tikzpicture}}
+\caption{Generation of a compliance report.}
+\end{figure}
+
+\textbf{What the report shows.} One result per emission, expressed in a language the person can interpret without looking at the raw spectrum.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.9\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[box,minimum width=3.2cm] (e) at (0,0) {Measured\\emission};
+  \node[decision] (q) at (4.6,0) {Does a\\license exist?};
+  \node[bad,minimum width=3.2cm] (nl) at (9.6,2.2) {No associated\\license};
+  \node[decision] (q2) at (9.6,-1.4) {Within\\parameters?};
+  \node[good,minimum width=3.2cm] (ok) at (14.6,0) {Complies};
+  \node[warn,minimum width=3.2cm] (fp) at (14.6,-2.8) {Out of\\parameters};
+  \draw[arr] (e) -- (q);
+  \draw[arr] (q) -- node[lab,above,sloped]{no} (nl);
+  \draw[arr] (q) -- node[lab,below,sloped]{yes} (q2);
+  \draw[arr] (q2) -- node[lab,above,sloped]{yes} (ok);
+  \draw[arr] (q2) -- node[lab,below,sloped]{no} (fp);
+\end{tikzpicture}}
+\caption{Possible outcomes for each emission in a compliance report.}
+\end{figure}
+
+\textbf{Report design considerations.}
+\begin{itemize}
+  \item \emph{Costly by nature}: it combines a large history with an analysis. For that reason timeouts were extended across the whole chain and the result is stored per campaign.
+  \item \emph{Dependent on external data}: it requires regulatory location and an up-to-date license base; the quality of the report cannot exceed that of those sources.
+  \item \emph{No tolerance to analysis failures}: it is synchronous; if the service does not respond, the report fails without automatic retry (see limitations).
+  \item \emph{Tied to the campaign}: the campaign is the unit of evidence; its data is the input of every report.
+\end{itemize}
+
+% =====================================================================
+\section{Conceptual deployment}
+% =====================================================================
+\begin{figure}[H]
+\centering
+\resizebox{0.9\linewidth}{!}{%
+\begin{tikzpicture}
+  \begin{scope}[on background layer]
+    \node[draw=black!50,rounded corners=6pt,fill=blue!4,fit={(-1,-4.6) (13.2,2.2)},label={[font=\small\bfseries]north west:Private institutional server (containers)}] (srv) {};
+  \end{scope}
+  \node[box] (px) at (1.8,0) {Reverse proxy\\(entry point)};
+  \node[box] (fe) at (6,1.1) {Web interface\\(static files)};
+  \node[core] (be) at (6,-1.2) {Coordination\\service};
+  \node[box] (an) at (10.8,-1.2) {Analysis\\service};
+  \node[store] (db) at (6,-3.5) {Database\\(time series)};
+  \node[ext] (net) at (-3.4,0) {Institution's\\internal network};
+  \node[ext] (sn) at (10.8,3.4) {Field\\sensors};
+  \draw[arr] (net) -- (px);
+  \draw[arr] (px) -- (fe);
+  \draw[arr] (px) -- node[lab,below,sloped]{API and real time} (be);
+  \draw[arr] (be) -- (an);
+  \draw[arr] (be) -- (db);
+  \draw[arr] (sn) |- (px);
+\end{tikzpicture}}
+\caption{Conceptual deployment on the institution's infrastructure.}
+\end{figure}
+
+Each piece is packaged as a container image; the coordination service and the interface use two-stage builds to obtain lightweight images. Configuration (database connection, ports) is supplied through environment variables, so the same artifact is deployed to development, private network or production without recompiling. The interface is served with compression and long-lived caching for versioned files. The platform is currently in production on the private institutional server.
+
+% =====================================================================
+\section{Problems found and adjustments made}
+% =====================================================================
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{2.8cm}XX@{}}
+\toprule
+\textbf{Problem} & \textbf{Cause} & \textbf{Adjustment and result} \\
+\midrule
+Database out of capacity (lock-ups near ~2\,GB) & The engine chosen at the start is not meant for time series with several concurrent writers. & Migration to PostgreSQL with time-series support; the limit was removed and performance improved. \\
+A sensor's campaign query returned duplicates and had a confusing name & Assignments were not deduplicated and naming was inconsistent. & Canonical name, deduplication, status filter and validation of fields before delivery. \\
+Reports failing by timeout & Default timeouts were not enough for historical query plus analysis. & Extended, consistent timeouts on server and proxy. \\
+Failed sensors appearing as active & There was no check of how recent the last report was. & Periodic task that marks them disconnected and notifies the interface. \\
+Slow first load of the interface & The charting library was in the main bundle. & Code splitting: loaded on demand only where spectrum is charted. \\
+Mixed-content errors under HTTPS & Absolute addresses of the coordination service. & Relative addresses resolved by the reverse proxy. \\
+Inconsistent session across tabs & Each tab managed its state without coordination. & Review of the identity flow to propagate sign-in, sign-out and credential renewal. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Lessons learned}
+\begin{enumerate}
+  \item \textbf{Size persistence according to the expected load}, not just the convenience of early development.
+  \item \textbf{Real time should be \emph{push}, not \emph{pull}}: the server notifies when there is news.
+  \item \textbf{Calibrate timeouts to the most expensive operation} in the whole chain (here, reports).
+  \item \textbf{Separating channels by data type} allows each flow to be handled according to its latency and format.
+  \item \textbf{Automating status maintenance} avoids false positives and loss of trust in what the panel shows.
+  \item \textbf{Plan code splitting from the start} in interfaces with heavy scientific dependencies.
+  \item \textbf{Prefer relative addresses} so a single build works in every environment.
+  \item \textbf{Consider multiple open tabs} when designing authentication.
+\end{enumerate}
+
+% =====================================================================
+\section{Limitations}
+\label{sec:limits}
+% =====================================================================
+\subsection{Architecture and operation}
+\begin{itemize}
+  \item \textbf{No high availability}: the database runs as a single instance without replicas; its failure halts the whole platform.
+  \item \textbf{Vertical scaling}: the coordination service is a single process; scaling horizontally would require a shared mechanism for real-time connections.
+  \item \textbf{No load balancing}: multiple replicas behind the entry point are not contemplated.
+  \item \textbf{Dependence on sensor connectivity}: a new campaign may not arrive until the next query cycle if the sensor loses its connection.
+  \item \textbf{Synchronous analysis without a job queue}: if the analysis service is unavailable, the report fails without automatic retries.
+  \item \textbf{Table growth}: spectrum and location data are not yet partitioned as time series and could degrade with volume.
+\end{itemize}
+
+\subsection{Interface}
+\begin{itemize}
+  \item Optimized for desktop screens; mobile design was not prioritized.
+  \item No \emph{offline} mode: it requires a constant connection to the coordination service.
+  \item Maps depend on an external tile service; restricted networks would need their own.
+  \item The charting library is still heavy; lighter alternatives were not evaluated.
+  \item There are no automated interface tests; validation is manual.
+  \item Spanish only, with no internationalization.
+\end{itemize}
+
+\subsection{Analysis}
+\begin{itemize}
+  \item The power level reported by the current analysis is a peak level over the smoothed trace, not an integrated channel power; and the field strength is an approximate estimate using an ideal model.
+  \item The quality of the compliance result depends on the quality and currency of the license base.
+\end{itemize}
+
+\subsection{Security}
+According to the API's technical documentation, it does not require authentication on every endpoint nor apply request rate limiting, while the interface design does contemplate sessions, roles and institutional identity. It is advisable to verify that sensitive operations are protected on the server and not only in the interface. The current mitigation is deployment on a private network.
+
+% =====================================================================
+\section{Recommendations and future work}
+% =====================================================================
+\begin{enumerate}
+  \item Introduce high availability (database replicas) and, if load requires it, horizontal scaling with a shared coordinator for real time.
+  \item Add a job queue with retries for reports.
+  \item Partition spectrum and location data as time series before their volume becomes a problem.
+  \item Evaluate lighter charting alternatives for spectrum.
+  \item Add automated interface tests for critical flows (authentication, monitoring, campaigns).
+  \item Add local caching for slowly changing data and a limited offline query mode.
+  \item Self-host map tiles.
+  \item Measure the performance perceived by users in production.
+  \item Define clearly which power metric backs each type of report, and calibrate the field-strength estimate.
+  \item Review and strengthen protection of sensitive operations on the server.
+\end{enumerate}
+
+% =====================================================================
+\section*{Glossary}
+% =====================================================================
+\begin{description}[leftmargin=3.2cm,style=nextline]
+  \item[Radio spectrum] The set of frequencies used for wireless communications.
+  \item[RF sensor] Field device that measures the spectrum and reports to the platform.
+  \item[PSD / power spectrum] Distribution of power as a function of frequency.
+  \item[Waterfall] Chart that shows the spectrum over time.
+  \item[Noise floor] Background power level below which there is no useful signal.
+  \item[Emission] Detected signal, characterized by center frequency, bandwidth and level.
+  \item[Campaign] Planned measurement with parameters, schedule and assigned sensors.
+  \item[License] Authorization that fixes a transmitter's frequency, bandwidth and power.
+  \item[Compliance] Match of a measured emission with the conditions of its license, within tolerances.
+  \item[RNI] Non-ionizing radiation; here, the field-strength estimate associated with an emission.
+  \item[Time series] Time-ordered data that grows continuously.
+  \item[Reverse proxy] Entry point that distributes traffic among internal services.
+  \item[Federated identity] Sign-in using the organization's credentials.
+\end{description}
+
+% =====================================================================
+\section*{Note on sources and scope of this document}
+% =====================================================================
+This document was prepared from the project's existing conceptual and technical documentation (descriptions of the platform, the interface, the coordination service, the analysis, the data model and its deployment). The project has no formal objectives document; therefore, the purpose, the specific objectives and the target audience were \emph{reconstructed} from the documented functions. Design reasons explicitly stated by the project are presented as such; the rest are marked as \emph{inferred reasoning}. The diagrams are conceptual representations, not exact specifications; in particular, transitions between campaign states are shown in a typical form. The field sensor node was deliberately excluded.
+
+\end{document}

@@ -124,6 +124,8 @@ Internet/Intranet :80
 
 | File | Description |
 |------|-------------|
+| [context/conceptual/Plataforma-conceptual-eng.pdf](context/conceptual/Plataforma-conceptual-eng.pdf) | Conceptual document (EN): purpose, objectives, audience, design decisions, limitations (LaTeX source alongside) |
+| [context/conceptual/Plataforma-conceptual-spa.pdf](context/conceptual/Plataforma-conceptual-spa.pdf) | Documento conceptual (ES): propósito, objetivos, público, decisiones de diseño, limitaciones |
 | [context/CURRENT_PLAT.md](context/CURRENT_PLAT.md) | Current platform state |
 | [context/PLAT_PROCESSING.md](context/PLAT_PROCESSING.md) | Platform processing details |
 | [context/PLATFORM_FRONTEND_CONTEXT.md](context/PLATFORM_FRONTEND_CONTEXT.md) | Frontend context |

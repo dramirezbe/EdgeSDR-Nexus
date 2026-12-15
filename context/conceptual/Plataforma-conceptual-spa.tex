@@ -1,0 +1,732 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[spanish,es-tabla]{babel}
+\usepackage[a4paper,margin=2.5cm]{geometry}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{enumitem}
+\usepackage{tikz}
+\usetikzlibrary{babel,positioning,arrows.meta,shapes.geometric,fit,calc,backgrounds}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.25}
+
+% ---------- Estilos TikZ ----------
+\tikzset{
+  box/.style={rectangle,rounded corners=3pt,draw=black!70,fill=blue!8,
+    minimum width=2.6cm,minimum height=1cm,align=center,font=\small,inner sep=4pt},
+  core/.style={box,fill=orange!22},
+  ext/.style={box,fill=gray!15,dashed},
+  good/.style={box,fill=green!14},
+  bad/.style={box,fill=red!12},
+  warn/.style={box,fill=yellow!25},
+  store/.style={cylinder,shape border rotate=90,aspect=0.25,draw=black!70,
+    fill=green!12,minimum height=1.4cm,minimum width=2.4cm,align=center,font=\small},
+  decision/.style={diamond,aspect=2,draw=black!70,fill=yellow!22,align=center,
+    font=\small,inner sep=1pt},
+  arr/.style={-{Stealth[length=2.6mm]},thick,black!75},
+  darr/.style={{Stealth[length=2.6mm]}-{Stealth[length=2.6mm]},thick,black!75},
+  msg/.style={-{Stealth[length=2.4mm]},thick},
+  lab/.style={font=\scriptsize,align=center,fill=white,inner sep=1pt},
+}
+
+\title{\textbf{Plataforma de Monitoreo Espectral}\\[4pt]
+\Large Documento conceptual: prop\'osito, dise\~no y decisiones}
+\author{Versi\'on en espa\~nol}
+\date{Diciembre de 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent Este documento describe, desde un punto de vista estrictamente conceptual, c\'omo fue concebida la plataforma de monitoreo espectral de la entidad reguladora del espectro radioel\'ectrico de Colombia: para qu\'e existe, a qui\'en sirve, qu\'e pretende lograr, qu\'e decisiones de dise\~no se tomaron y por qu\'e, qu\'e problemas aparecieron y c\'omo se resolvieron, y cu\'ales son sus l\'imites actuales. No contiene c\'odigo ni referencias a archivos del repositorio. El nodo sensor de campo (hardware y software embebido) se trata \'unicamente como un actor externo con el que la plataforma se comunica.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+% =====================================================================
+\section{Contexto y problema}
+% =====================================================================
+El espectro radioel\'ectrico es un recurso p\'ublico y finito. Para que servicios como la radiodifusi\'on, la televisi\'on digital o las comunicaciones m\'oviles convivan sin interferirse, cada emisor recibe una licencia que fija su frecuencia, el ancho de banda que puede ocupar y la potencia con que puede transmitir. La entidad reguladora tiene la responsabilidad de verificar que lo que realmente se transmite en el aire coincide con lo que fue autorizado.
+
+Verificar esto \emph{midiendo} exige equipos de radiofrecuencia desplegados en distintos lugares, operados durante periodos prolongados, con sus datos consolidados y analizados de forma consistente. Hacerlo de manera manual y dispersa es lento, costoso y dif\'icil de auditar. La plataforma nace para convertir esa labor en un proceso continuo y centralizado: una persona configura mediciones desde la web, una red de sensores mide el espectro, los datos se organizan y conservan, y un m\'odulo de an\'alisis transforma las mediciones en resultados interpretables de cumplimiento normativo.
+
+\begin{center}
+\fbox{\parbox{0.9\linewidth}{\textbf{Idea central.} La plataforma conecta personas, sensores de radiofrecuencia, una base de datos hist\'orica y un an\'alisis normativo para convertir mediciones del espectro en monitoreo operativo y reportes de cumplimiento.}}
+\end{center}
+
+% =====================================================================
+\section{Prop\'osito}
+% =====================================================================
+El prop\'osito de la plataforma es \textbf{dar a la entidad reguladora una herramienta \'unica para operar una red de sensores de espectro, observar el espectro en vivo, planificar y ejecutar campa\~nas de medici\'on, y obtener evidencia t\'ecnica sobre el cumplimiento de las condiciones de licenciamiento}.
+
+M\'as all\'a de mostrar datos, se busca que el sistema reduzca la distancia entre una medici\'on cruda y una decisi\'on: que un resultado diga con claridad si una emisi\'on \emph{cumple}, est\'a \emph{fuera de par\'ametros} o \emph{no tiene licencia asociada}.
+
+% =====================================================================
+\section{Objetivos}
+% =====================================================================
+\subsection{Objetivo general}
+Disponer de una plataforma web institucional que permita operar sensores de radiofrecuencia, recibir y conservar sus mediciones, visualizarlas en tiempo real y producir reportes de cumplimiento normativo a partir de campa\~nas de medici\'on.
+
+\subsection{Objetivos espec\'ificos}
+\begin{enumerate}
+  \item \textbf{Gestionar la red de sensores y antenas}: registrar, consultar, modificar y retirar sensores y antenas, y asociar a cada sensor las antenas que tiene disponibles.
+  \item \textbf{Conocer el estado de la red en todo momento}: mostrar d\'onde est\'a cada sensor, si est\'a activo o desconectado y c\'omo est\'an sus recursos (bater\'ia, temperatura, procesador, memoria, se\~nal).
+  \item \textbf{Permitir mediciones inmediatas}: que una persona elija un sensor y una antena, defina los par\'ametros de adquisici\'on y vea el espectro, su evoluci\'on en el tiempo y, cuando aplique, el audio demodulado.
+  \item \textbf{Permitir mediciones planificadas}: programar campa\~nas con fechas, horarios, intervalos y par\'ametros espectrales, asignarlas a uno o varios sensores y ejecutarlas de manera aut\'onoma.
+  \item \textbf{Conservar el hist\'orico}: almacenar estados, ubicaciones y mediciones de forma que puedan consultarse y reutilizarse en an\'alisis posteriores.
+  \item \textbf{Detectar y registrar alertas operativas}: identificar sensores que dejan de reportar, problemas de recursos o temperatura, y dejar constancia hist\'orica.
+  \item \textbf{Generar reportes de cumplimiento}: detectar las emisiones presentes en una campa\~na, medir sus par\'ametros y compararlas con la informaci\'on de licencias del territorio donde se midi\'o.
+  \item \textbf{Controlar el acceso}: autenticar a las personas con su identidad institucional y limitar las funciones sensibles seg\'un su rol.
+  \item \textbf{Operar de forma confiable en la infraestructura de la entidad}: desplegarse en un servidor institucional privado, con una configuraci\'on reproducible.
+\end{enumerate}
+
+% =====================================================================
+\section{P\'ublico objetivo}
+% =====================================================================
+La plataforma est\'a pensada para personal interno de la entidad reguladora; no es una herramienta de acceso p\'ublico. Se distinguen dos perfiles.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.85\linewidth}{!}{%
+\begin{tikzpicture}
+  \draw[rounded corners=6pt,fill=orange!12,draw=black!60] (0,0) rectangle (12,6.6);
+  \node[font=\bfseries] at (6,6.15) {Perfil administrativo (a\~nade lo siguiente)};
+  \node[align=center,font=\small,text width=10cm] at (6,5.0) {Gesti\'on del cat\'alogo de antenas $\cdot$ gesti\'on de sensores\\ administraci\'on de cuentas y roles $\cdot$ par\'ametros generales del sistema};
+  \draw[rounded corners=6pt,fill=blue!10,draw=black!60] (0.6,0.5) rectangle (11.4,3.9);
+  \node[font=\bfseries] at (6,3.45) {Perfil t\'ecnico / operador};
+  \node[align=center,font=\small,text width=9.6cm] at (6,2.0) {Consulta de dispositivos y mapa $\cdot$ monitoreo en vivo\\ creaci\'on y seguimiento de campa\~nas $\cdot$ revisi\'on de alertas\\ consulta de reportes de cumplimiento};
+\end{tikzpicture}}
+\caption{Perfiles de usuario y funciones disponibles. El perfil administrativo incluye todo lo del perfil t\'ecnico.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Personal t\'ecnico u operador}: es el uso cotidiano. Monitorea, crea campa\~nas, revisa alertas y consulta resultados.
+  \item \textbf{Personal administrativo}: adem\'as de lo anterior, mantiene los recursos de la plataforma (antenas, sensores, cuentas, par\'ametros).
+  \item \textbf{Actores secundarios}: los sensores de campo (que consumen configuraciones y entregan datos) y los servicios de apoyo (identidad institucional, informaci\'on de licencias y ubicaci\'on normativa).
+\end{itemize}
+
+El contexto de uso previsto es el de una \emph{estaci\'on de monitoreo} con pantalla de escritorio, lo que explica varias decisiones de interfaz (secci\'on~\ref{sec:limites}).
+
+% =====================================================================
+\section{Alcance}
+% =====================================================================
+\textbf{Dentro del alcance (protagonistas)}: la interfaz web, el servicio de coordinaci\'on (gesti\'on de sensores y antenas, usuarios y acceso, ingesta, tiempo real, campa\~nas, alertas, reportes), la base de datos hist\'orica y el despliegue. El servicio de an\'alisis espectral se describe de forma resumida, como servicio de apoyo.
+
+\textbf{Fuera del alcance de este documento}: el nodo sensor de campo (su hardware de radiofrecuencia y su software interno). La plataforma lo ve como una caja que recibe \'ordenes de medici\'on y devuelve estado, ubicaci\'on, espectro y audio.
+
+% =====================================================================
+\section{Visi\'on conceptual del sistema}
+% =====================================================================
+El sistema se concibi\'o como tres piezas principales, m\'as una base de datos y dos servicios externos, alrededor de un flujo claro: \emph{configurar $\rightarrow$ medir $\rightarrow$ conservar $\rightarrow$ analizar $\rightarrow$ informar}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[ext] (user) at (0,0) {Personas\\usuarias};
+  \node[box] (ui) at (3.6,0) {Interfaz web};
+  \node[core,minimum width=3cm,minimum height=1.4cm] (core) at (8,0) {Servicio de\\coordinaci\'on};
+  \node[box] (ana) at (12.6,0) {Servicio de\\an\'alisis espectral};
+  \node[ext] (idp) at (3.6,3) {Identidad\\institucional};
+  \node[ext] (sens) at (8,3.2) {Sensores RF\\en campo};
+  \node[store] (db) at (8,-3.2) {Base de datos\\hist\'orica};
+  \node[store] (lic) at (12.6,-3.2) {Licencias y\\ubicaci\'on normativa};
+
+  \draw[darr] (user) -- (ui);
+  \draw[darr] (ui) -- node[lab,above]{solicitudes /\\tiempo real} (core);
+  \draw[darr] (core) -- node[lab,above]{mediciones /\\resultados} (ana);
+  \draw[darr] (core) -- (db);
+  \draw[arr] (lic) -- (ana);
+  \draw[arr] (lic.west) to[bend left=15] (core.south east);
+  \draw[darr] (sens) -- node[lab,right]{configuraci\'on,\\estado, espectro, audio} (core);
+  \draw[arr] (idp) -- node[lab,above,sloped]{inicio de sesi\'on} (ui);
+  \draw[arr] (idp) to[bend left=18] node[lab,above,sloped]{valida} (core);
+\end{tikzpicture}}
+\caption{Vista general: actores, piezas de la plataforma y datos que circulan entre ellas.}
+\label{fig:arquitectura}
+\end{figure}
+
+\begin{description}
+  \item[Interfaz web.] Es donde las personas trabajan: mapas, estado de sensores, monitoreo en vivo, campa\~nas, alertas, reportes y configuraci\'on. No es solo presentaci\'on: contiene la l\'ogica de navegaci\'on, el inicio de sesi\'on institucional, la conexi\'on en tiempo real y la visualizaci\'on cient\'ifica de datos.
+  \item[Servicio de coordinaci\'on.] Es el centro del sistema. Autentica, administra sensores y antenas, prepara las \'ordenes de medici\'on, recibe lo que los sensores env\'ian, lo guarda, avisa a la interfaz de cada novedad, detecta alertas, coordina los reportes y ejecuta tareas de mantenimiento autom\'atico. No es una simple capa de persistencia.
+  \item[Servicio de an\'alisis espectral.] Interpreta mediciones: detecta emisiones, mide sus par\'ametros y, si existe informaci\'on de licencias, dice si cumplen.
+  \item[Base de datos hist\'orica.] Conserva identidades, configuraci\'on, series temporales de estado y mediciones, campa\~nas y res\'umenes de reportes.
+\end{description}
+
+\subsection{Del dato al reporte}
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.9cm]
+  \node[box] (a) {1. Persona\\configura};
+  \node[box,right=of a] (b) {2. Sensor\\mide};
+  \node[box,right=of b] (c) {3. Coordinaci\'on\\guarda y avisa};
+  \node[box,right=of c] (d) {4. An\'alisis\\detecta y compara};
+  \node[good,right=of d] (e) {5. Reporte de\\cumplimiento};
+  \foreach \i/\j in {a/b,b/c,c/d,d/e} \draw[arr] (\i) -- (\j);
+  \node[font=\scriptsize,below=0.35cm of a] {web};
+  \node[font=\scriptsize,below=0.35cm of b] {campo};
+  \node[font=\scriptsize,below=0.35cm of c] {servidor};
+  \node[font=\scriptsize,below=0.35cm of d] {servidor};
+  \node[font=\scriptsize,below=0.35cm of e] {web};
+\end{tikzpicture}}
+\caption{Recorrido de la informaci\'on desde la configuraci\'on hasta el reporte.}
+\end{figure}
+
+% =====================================================================
+\section{Decisiones de dise\~no y su justificaci\'on}
+% =====================================================================
+Esta secci\'on re\'une las decisiones que dieron forma al sistema. Cuando la documentaci\'on del proyecto declara expl\'icitamente la raz\'on, se presenta tal cual; cuando la raz\'on se reconstruye a partir del comportamiento del sistema, se indica como \emph{razonamiento inferido}.
+
+\subsection{Decisiones de arquitectura general}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decisi\'on} & \textbf{Alternativa} & \textbf{Raz\'on} \\
+\midrule
+Plataforma centralizada con sensores distribuidos & Operar cada equipo de forma independiente & Un solo punto para configurar, observar y consolidar datos de muchos sensores; la evidencia queda en un \'unico hist\'orico. \\
+Tres piezas (interfaz, coordinaci\'on, an\'alisis) & Un \'unico bloque & Separar responsabilidades permite evolucionar y desplegar cada pieza por separado y usar para el an\'alisis un entorno adecuado al c\'alculo cient\'ifico \emph{(razonamiento inferido)}. \\
+Servicio de coordinaci\'on monol\'itico y bien modularizado & Muchos microservicios & Menor complejidad operativa para el equipo y la infraestructura; el costo es que escala en vertical (ver limitaciones). \\
+Servicio de an\'alisis independiente & An\'alisis dentro del servicio de coordinaci\'on & El an\'alisis espectral tiene su propio ritmo de cambio y su propia carga; se invoca solo cuando se necesita un reporte. \\
+Los sensores consultan sus \'ordenes y campa\~nas de forma peri\'odica & El servidor empuja \'ordenes a cada sensor & El sensor es siempre quien inicia la comunicaci\'on, lo que simplifica la conectividad desde campo \emph{(razonamiento inferido)}. Contrapartida: una campa\~na puede tardar un ciclo en llegar. \\
+Despliegue en servidor institucional privado con contenedores & Servicio p\'ublico en Internet & Datos y operaci\'on sensibles para la entidad; configuraci\'on reproducible y portable entre entornos. \\
+Un \'unico punto de entrada (proxy inverso) & Exponer cada servicio por separado & Unifica rutas hacia la interfaz y el servicio de coordinaci\'on y permite que la misma compilaci\'on funcione en cualquier entorno. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Decisiones sobre datos}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decisi\'on} & \textbf{Alternativa} & \textbf{Raz\'on} \\
+\midrule
+Base de datos relacional de servidor (PostgreSQL) & Base de datos de archivo \'unico (SQLite) & La inicial se acerc\'o a un l\'imite pr\'actico cercano a 2 GB con degradaci\'on y bloqueos; no soportaba bien la escritura concurrente de varios sensores y de la interfaz. La migraci\'on elimin\'o el l\'imite y aport\'o transacciones completas y consultas complejas. \\
+Extensi\'on de series temporales (TimescaleDB), opcional en desarrollo y recomendada en producci\'on & Tablas ordinarias & Los estados de sensores crecen sin parar; particionar por tiempo, comprimir y retener datos antiguos mantiene el rendimiento. Ser opcional en desarrollo evita imponer complejidad a quien solo prueba. \\
+Migraci\'on progresiva & Reescritura total & Se cambi\'o primero la conexi\'on, luego los modelos y luego las rutas, manteniendo compatibilidad con los formatos de datos existentes. \\
+Guardar en cach\'e el resultado de cada reporte por campa\~na & Recalcular siempre & Un reporte es costoso; reutilizarlo evita repetir an\'alisis \emph{(razonamiento inferido)}. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Decisiones sobre comunicaci\'on en tiempo real}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decisi\'on} & \textbf{Alternativa} & \textbf{Raz\'on} \\
+\midrule
+Conexi\'on persistente (WebSocket) para notificar a la interfaz & Consulta peri\'odica (polling) & Los datos fluyen de forma continua durante un monitoreo; el polling genera tr\'afico y latencia innecesarios. El servidor avisa solo cuando hay algo nuevo. \\
+Canal separado para el audio demodulado & Un solo canal para todo & El audio exige menor latencia y mayor frecuencia, y no todos los monitoreos lo incluyen; separarlo evita sobrecargar el canal de datos. \\
+Tiempos de espera extendidos (una hora) en servidor y proxy & Valores por defecto (30--60 s) & Los reportes combinan consultas hist\'oricas grandes y an\'alisis, y superaban los tiempos por defecto. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Decisiones sobre la interfaz}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decisi\'on} & \textbf{Alternativa} & \textbf{Raz\'on} \\
+\midrule
+Aplicaci\'on web de una sola p\'agina basada en componentes (React con tipado est\'atico) & P\'aginas tradicionales & Modelo de componentes maduro, actualizaci\'on eficiente ante datos frecuentes y menos errores gracias al tipado. \\
+Biblioteca de gr\'aficos cient\'ificos (Plotly) & Gr\'aficos gen\'ericos & El espectro requiere miles de puntos, zoom interactivo, ejes cient\'ificos y rendimiento en tiempo real. \\
+Separar esa biblioteca en una descarga independiente & Un solo paquete & Es la dependencia m\'as pesada (unos 3 MB); separarla acelera la primera carga de las pantallas que no grafican espectro. \\
+Mapa interactivo (Leaflet) & Servicio de mapas propietario & Visualizaci\'on geoespacial ligera con marcadores de estado por color. \\
+Herramientas de desarrollo \'agiles (Vite, Tailwind) & Alternativas m\'as pesadas & Recarga r\'apida y consistencia visual sin mantener hojas de estilo separadas. \\
+Inicio de sesi\'on institucional (Azure AD) & Cuentas propias para todos & Requisito institucional: usar las credenciales corporativas existentes. Se conserva un acceso administrativo local para cuentas de servicio. \\
+Direcciones relativas hacia el servicio de coordinaci\'on & Direcciones absolutas & Evitan bloqueos por contenido mixto bajo HTTPS y permiten una misma compilaci\'on para desarrollo, red privada y producci\'on. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Decisiones sobre el análisis (resumen)}
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.3cm}p{3.4cm}X@{}}
+\toprule
+\textbf{Decisión} & \textbf{Alternativa} & \textbf{Razón} \\
+\midrule
+Umbral de ruido adaptado localmente & Un único umbral global & El ruido no es plano en todo el espectro; adaptar el umbral evita perder emisiones débiles \emph{(razonamiento inferido)}. \\
+Tres modos de análisis & Un único modo & Responden a tres preguntas: qué hay, qué hay en una frecuencia, y qué cumple lo licenciado. \\
+Comparar licencias solo dentro del municipio consultado & Comparar contra todo el país & Evita coincidencias falsas con emisores sin relación. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Decisi\'on de operaci\'on: mantenimiento autom\'atico}
+Una verificaci\'on peri\'odica (cada 30 segundos) revisa cu\'anto hace que cada sensor reporta por \'ultima vez. Si supera un umbral de inactividad, lo marca como desconectado y avisa a la interfaz. La raz\'on es de confianza: sin ella, sensores ca\'idos aparec\'ian como activos y daban una falsa impresi\'on de operatividad.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.8\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[good,minimum width=3cm] (on) at (0,0) {Sensor activo};
+  \node[bad,minimum width=3cm] (off) at (9,0) {Sensor desconectado};
+  \draw[arr] (on.north east) to[bend left=25] node[lab,above]{Sin reporte m\'as all\'a del umbral\\(verificaci\'on cada 30 s)} (off.north west);
+  \draw[arr] (off.south west) to[bend left=25] node[lab,below]{Se recibe un nuevo reporte} (on.south east);
+  \node[warn,minimum width=3.4cm] (al) at (4.5,-2.4) {Alerta registrada y\\aviso a la interfaz};
+  \draw[arr,dashed] (off.south) to[out=-90,in=0] (al.east);
+\end{tikzpicture}}
+\caption{Validaci\'on autom\'atica del estado de los sensores.}
+\end{figure}
+
+% =====================================================================
+\section{Funcionamiento conceptual por m\'odulo}
+% =====================================================================
+
+\subsection{La interfaz de usuario}
+La persona usuaria entra con su identidad institucional, se valida su sesi\'on y llega a un panel principal. Desde un men\'u lateral accede a las tareas; las opciones visibles dependen del rol.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.85\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[core,minimum width=3.2cm,minimum height=1.3cm] (m) at (0,0) {Men\'u lateral\\(seg\'un el rol)};
+  \node[box] (n1) at (-5.2,3.2) {Inicio\\mapa y estad\'isticas};
+  \node[box] (n2) at (0,3.8) {Dispositivos\\sensores y antenas};
+  \node[box] (n3) at (5.2,3.2) {Monitoreo\\en vivo};
+  \node[box] (n4) at (-5.2,-3.2) {Campa\~nas};
+  \node[box] (n5) at (0,-3.8) {Alertas};
+  \node[ext] (n6) at (5.2,-3.2) {Configuraci\'on\\(solo administraci\'on)};
+  \foreach \n in {n1,n2,n3,n4,n5,n6} \draw[arr] (m) -- (\n);
+  \node[box,fill=blue!4,font=\scriptsize] (aud) at (8.6,0.2) {Audio\\(dentro del monitoreo)};
+  \draw[arr,dashed] (n3) -- (aud);
+\end{tikzpicture}}
+\caption{Estructura de navegaci\'on de la interfaz.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Inicio}: mapa con la ubicaci\'on y estado de todos los sensores y estad\'isticas generales (sensores activos, campa\~nas en curso, alertas recientes).
+  \item \textbf{Dispositivos}: listado y mapa de la red, con estado por color y detalle t\'ecnico de cada sensor; es la puerta de entrada para iniciar un monitoreo.
+  \item \textbf{Monitoreo en vivo}: medici\'on inmediata (ver m\'as abajo).
+  \item \textbf{Campa\~nas}: programaci\'on, seguimiento y consulta de datos de mediciones planificadas.
+  \item \textbf{Alertas}: incidentes cronol\'ogicos con filtros por sensor, tipo y fechas, vinculados a los datos del sensor y, cuando corresponde, a reportes.
+  \item \textbf{Configuraci\'on}: cat\'alogo de antenas, usuarios y par\'ametros globales.
+  \item \textbf{Audio}: reproductor de la se\~nal demodulada AM/FM con sus m\'etricas de modulaci\'on, como parte del monitoreo.
+\end{itemize}
+
+\textbf{Visualizaciones principales.} La interfaz usa cuatro lenguajes visuales: (i)~el \emph{espectro de potencia}, que muestra cu\'anta potencia hay en cada frecuencia; (ii)~el \emph{waterfall}, que a\~nade el tiempo para ver se\~nales intermitentes y cambios de ocupaci\'on; (iii)~el \emph{mapa de sensores}, con color por estado (verde activo, rojo desconectado, amarillo advertencia); y (iv)~las \emph{m\'etricas de audio}, como profundidad de modulaci\'on AM o excursi\'on FM.
+
+\subsection{Gestión de sensores y antenas}
+Gestionar la red de sensores es una de las razones de ser de la plataforma. Conceptualmente, la plataforma mantiene tres cosas distintas sobre cada sensor, y conviene no confundirlas:
+\begin{itemize}
+  \item \textbf{Lo registrado} (administrativo): identidad, nombre, ubicación de referencia y estado administrativo, definidos por una persona administradora.
+  \item \textbf{Lo configurado} (operativo): los parámetros de adquisición activos y las campañas asignadas.
+  \item \textbf{Lo observado} (telemetría): estado de recursos, ubicación real y mediciones que el propio sensor reporta.
+\end{itemize}
+La diferencia entre lo registrado y lo observado es lo que permite detectar anomalías: un sensor registrado en un lugar que reporta otra posición, o un sensor ``activo'' que dejó de reportar.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[core,minimum width=3.6cm,minimum height=1.5cm] (se) at (5,0) {\textbf{Sensor}\\identidad única,\\ubicación de referencia};
+  \node[box,minimum width=3.6cm,minimum height=1.5cm] (an) at (12.5,0) {\textbf{Antena}\\tipo, rango de frecuencia,\\ganancia, inventario};
+  \node[box,minimum width=3.4cm,minimum height=1.5cm] (cf) at (0,-3.6) {\textbf{Configuración}\\\textbf{de adquisición}};
+  \node[good,minimum width=3.8cm,minimum height=1.5cm] (da) at (5.2,-3.6) {\textbf{Telemetría y datos}\\estado, ubicación,\\mediciones, alertas};
+  \node[box,fill=orange!18,minimum width=3.4cm,minimum height=1.5cm] (ca) at (11.6,-3.6) {\textbf{Campaña}\\medición planificada};
+  \draw[darr] (se) -- node[lab,above]{N : M\\(con puerto y\\estado activo/inactivo)} (an);
+  \draw[darr] (se) -- node[lab,left]{1 : N} (cf);
+  \draw[darr] (se) -- node[lab,right]{1 : N} (da);
+  \draw[darr] (se) -- node[lab,above right]{N : M} (ca);
+  \draw[darr,dashed] (ca) -- node[lab,below=3pt]{mediciones asociables\\a una campaña} (da);
+\end{tikzpicture}}
+\caption{Relaciones conceptuales alrededor de un sensor.}
+\end{figure}
+
+\textbf{Antenas.} Se administran como un catálogo independiente con tipo, rango de frecuencia, ganancia y código de inventario, validando los campos al crearlas o editarlas. Un sensor puede tener varias antenas conectadas a distintos puertos, y la misma antena puede reutilizarse en otros sensores. Al iniciar una medición la persona elige explícitamente la antena (puerto), de modo que el catálogo condiciona qué rangos de frecuencia tiene sentido medir.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.8cm]
+  \node[box] (a) {1. Alta\\del sensor};
+  \node[box,right=of a] (b) {2. Asociar\\antenas};
+  \node[box,right=of b] (c) {3. Operación:\\reporta estado\\y ubicación};
+  \node[box,right=of c] (d) {4. Uso: monitoreo\\y campañas};
+  \node[box,right=of d] (e) {5. Mantenimiento\\o baja};
+  \foreach \i/\j in {a/b,b/c,c/d,d/e} \draw[arr] (\i) -- (\j);
+  \node[font=\scriptsize,below=0.3cm of a] {persona administradora};
+  \node[font=\scriptsize,below=0.3cm of c] {el sensor, de forma continua};
+  \node[font=\scriptsize,below=0.3cm of d] {personas operadoras};
+  \node[font=\scriptsize,below=0.3cm of e] {persona administradora};
+\end{tikzpicture}}
+\caption{Ciclo de vida de un sensor dentro de la plataforma.}
+\end{figure}
+
+\textbf{Qué puede hacer la plataforma con un sensor.} Además de administrarlo (crear, consultar por identificador o por su identidad única, modificar y retirar), puede \emph{controlarlo remotamente}: enviarle una configuración de escaneo, ordenarle detener la adquisición y guardar su configuración activa. Estas órdenes no se ``empujan'' directamente al equipo: el servicio de coordinación las deja disponibles y el sensor las recoge en su siguiente consulta, y la interfaz es notificada del cambio en tiempo real.
+
+\textbf{Reglas de integridad que sostienen la gestión.}
+\begin{itemize}
+  \item La identidad de un sensor es única; los datos de un sensor no registrado se rechazan, por lo que el registro es condición para que la plataforma lo reconozca.
+  \item La relación sensor--antena y la relación campaña--sensor no admiten duplicados.
+  \item Los cambios que afectan varias tablas (por ejemplo, asignar sensores a una campaña) se ejecutan de forma transaccional.
+\end{itemize}
+
+\textbf{Visibilidad de la red.} Para la persona operadora la gestión se concreta en dos vistas: el mapa (ubicación y color por estado) y el listado (estado, ubicación y antenas), con acceso al detalle técnico y al historial de estado de cada sensor, y con la acción directa ``iniciar monitoreo''. El estado operativo se mantiene fiable gracias a la verificación periódica descrita en la sección de decisiones.
+
+\subsection{Monitoreo en vivo}
+Es el flujo central para una medici\'on inmediata: elegir sensor, elegir antena, definir par\'ametros (rango de frecuencia, tipo de medici\'on, ganancias, ancho de banda, resoluci\'on), iniciar, observar y, al terminar, decidir si se detiene o si esa configuraci\'on se conserva como una campa\~na.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small]
+  \node[ext,minimum width=2.6cm] (h0) at (0,0) {Persona\\operadora};
+  \node[box,minimum width=2.6cm] (h1) at (4.2,0) {Interfaz\\web};
+  \node[core,minimum width=2.8cm] (h2) at (8.6,0) {Servicio de\\coordinaci\'on};
+  \node[ext,minimum width=2.6cm] (h3) at (13,0) {Sensor RF};
+  \foreach \x in {0,4.2,8.6,13} \draw[dashed,gray] (\x,-0.8) -- (\x,-10.2);
+  \draw[msg] (0,-1.5) -- node[lab,above,text width=3.6cm]{Define par\'ametros\\e inicia} (4.2,-1.5);
+  \draw[msg] (4.2,-2.7) -- node[lab,above,text width=3.8cm]{Solicita la adquisici\'on} (8.6,-2.7);
+  \node[warn,font=\scriptsize,text width=3.3cm] at (8.6,-3.8) {Guarda la configuraci\'on activa y la deja disponible};
+  \draw[msg] (13,-5.0) -- node[lab,above,text width=3.8cm]{Consulta peri\'odicamente\\su configuraci\'on} (8.6,-5.0);
+  \draw[msg] (8.6,-6.0) -- node[lab,above,text width=3.8cm]{Entrega la\\configuraci\'on} (13,-6.0);
+  \draw[msg] (13,-7.1) -- node[lab,above,text width=3.8cm]{Env\'ia espectro,\\estado, GPS y audio} (8.6,-7.1);
+  \node[warn,font=\scriptsize,text width=3.3cm] at (8.6,-8.0) {Guarda los datos};
+  \draw[msg] (8.6,-8.9) -- node[lab,above,text width=3.8cm]{Notifica en tiempo real} (4.2,-8.9);
+  \draw[msg] (4.2,-9.8) -- node[lab,above,text width=3.6cm]{Espectro, waterfall\\y audio} (0,-9.8);
+\end{tikzpicture}}
+\caption{Secuencia de un monitoreo en vivo. El sensor consulta sus \'ordenes; el servidor avisa a la interfaz.}
+\end{figure}
+
+\subsection{Campa\~nas de medici\'on}
+Una campa\~na es una medici\'on \textbf{planificada}: nombre, fechas de inicio y fin, horas de operaci\'on, intervalo entre mediciones, par\'ametros espectrales (rango de frecuencia, ancho de banda, resoluci\'on, preset) y sensores asignados. Se puede crear, consultar, actualizar, eliminar, iniciar y detener. Los datos capturados durante una campa\~na quedan asociados a ella y son la \emph{fuente principal} para los reportes de cumplimiento.
+
+El sensor f\'isico consulta sus campa\~nas asignadas y recibe, para cada una, toda la informaci\'on necesaria para ejecutarla sin intervenci\'on humana. Si no hay campa\~nas, recibe una lista vac\'ia; si el sensor no est\'a registrado, se le informa. Algunos par\'ametros pueden llegar sin valor, por lo que el sensor debe validarlos antes de medir.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[box] (s) {Programada};
+  \node[box,right=1.6cm of s] (a) {Activa};
+  \node[box,right=1.6cm of a] (r) {En ejecuci\'on};
+  \node[good,right=1.6cm of r] (c) {Completada};
+  \node[bad,below=1.9cm of a,xshift=2.0cm] (x) {Cancelada};
+  \draw[arr] (s) -- (a);
+  \draw[arr] (a) -- (r);
+  \draw[arr] (r) -- (c);
+  \draw[arr,dashed] (s) |- (x);
+  \draw[arr,dashed] (a) -- (x);
+  \draw[arr,dashed] (r) |- (x);
+  \node[lab,below=0.15cm of s] {inicio manual o por fecha};
+  \node[lab,above=0.15cm of c] {cierre autom\'atico\\de campa\~nas vencidas};
+\end{tikzpicture}}
+\caption{Ciclo de vida conceptual de una campa\~na (estados: programada, activa, en ejecuci\'on, completada, cancelada).}
+\end{figure}
+
+\subsection{Alertas}
+El servicio de coordinaci\'on detecta y registra alertas operativas: sensores desconectados o con retraso, problemas de recursos, temperatura y eventos del sistema. Se conservan hist\'oricamente por sensor y se comunican a la interfaz. Desde una alerta es posible llegar a los datos que la explican y, si est\'a ligada a una campa\~na, a su reporte.
+
+\subsection{Audio demodulado}
+Cuando una medición incluye demodulación AM o FM, la plataforma retransmite el audio a la interfaz por un canal independiente y de baja latencia, y la persona puede escucharlo mientras observa el espectro, junto con métricas de modulación (profundidad en AM, excursión en FM). Existe además un simulador que genera espectro y audio sintéticos para probar este flujo sin hardware.
+
+\subsection{Persistencia de datos}
+La persistencia es la memoria institucional de la plataforma: lo que hoy es una medición mañana es evidencia. Por eso se diseñó con tres criterios: \emph{no perder datos}, \emph{poder consultarlos por sensor y por tiempo} y \emph{poder crecer sin degradarse}.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[box,text width=6.2cm,minimum height=2.4cm,align=left] (d1) at (0,0) {\textbf{Identidad y acceso}\\ personas usuarias, roles,\\ bitácora de acciones};
+  \node[box,text width=6.2cm,minimum height=2.4cm,align=left] (d2) at (7.4,0) {\textbf{Sensores y configuración}\\ sensores, antenas, su relación,\\ parámetros de adquisición};
+  \node[box,fill=green!14,text width=6.2cm,minimum height=2.4cm,align=left] (d3) at (0,-3.4) {\textbf{Datos de campo (series temporales)}\\ estado de sensores, ubicaciones,\\ mediciones de espectro, alertas};
+  \node[box,fill=orange!18,text width=6.2cm,minimum height=2.4cm,align=left] (d4) at (7.4,-3.4) {\textbf{Campañas y reportes}\\ campañas y sensores asignados,\\ reportes de cumplimiento en caché,\\ parámetros globales};
+  \draw[darr] (d2) -- (d3);
+  \draw[darr] (d2) -- (d4);
+  \draw[darr] (d3) -- (d4);
+  \draw[arr] (d1) -- (d2);
+\end{tikzpicture}}
+\caption{Dominios de información de la plataforma.}
+\end{figure}
+
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{3.6cm}p{2.9cm}p{2.5cm}X@{}}
+\toprule
+\textbf{Información} & \textbf{Naturaleza} & \textbf{Crecimiento} & \textbf{Cómo se consulta} \\
+\midrule
+Usuarios y roles & Maestro & Bajo & En cada inicio de sesión y en la administración de cuentas \\
+Sensores, antenas y su relación & Maestro & Bajo & Lectura frecuente por la interfaz; edición administrativa \\
+Configuración de adquisición & Configuración & Bajo & La consulta el sensor y la interfaz (la vigente) \\
+Estado de los sensores & Serie temporal & Muy alto & Último estado por sensor; historial por rango de tiempo \\
+Ubicaciones GPS & Serie temporal & Alto & Última ubicación; historial \\
+Mediciones de espectro & Serie temporal voluminosa & Alto & Última medición, por rango de tiempo y por campaña \\
+Alertas & Evento & Medio & Por sensor, tipo y fechas \\
+Campañas y asignaciones & Operativo & Bajo & Por la interfaz y por cada sensor asignado \\
+Reportes en caché & Derivado & Bajo & Uno por campaña \\
+Parámetros globales & Clave--valor & Mínimo & Lectura \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.9cm]
+  \node[box] (a) {Llegada del dato\\(sensor)};
+  \node[box,right=of a] (b) {Validación de\\identidad del sensor};
+  \node[store,right=of b] (c) {Escritura\\histórica};
+  \node[box,right=of c] (d) {Compresión y\\retención automática};
+  \node[good,right=of d] (e) {Consulta: último\\dato, rango, campaña};
+  \foreach \i/\j in {a/b,b/c,c/d,d/e} \draw[arr] (\i) -- (\j);
+  \node[box,fill=orange!18,below=1.0cm of d] (f) {Reportes\\(caché por campaña)};
+  \draw[arr] (e) |- (f);
+\end{tikzpicture}}
+\caption{Ciclo de vida de un dato en la plataforma.}
+\end{figure}
+
+\textbf{Decisiones clave de persistencia.}
+\begin{itemize}
+  \item \textbf{Motor relacional de servidor con transacciones completas} (ACID) para que las operaciones que tocan varias tablas sean todo o nada, y con un \emph{pool} de conexiones para atender en paralelo a la interfaz y a todos los sensores.
+  \item \textbf{Series temporales}: la información que crece sin parar se organiza por tiempo, con índices por sensor y marca de tiempo; esto acelera la consulta ``los datos de este sensor en este intervalo'' y habilita compresión y retención. El estado de los sensores, la tabla de mayor crecimiento, ya se trata así; las mediciones y ubicaciones son los siguientes candidatos.
+  \item \textbf{Caché de reportes}: el resultado de cumplimiento de cada campaña se conserva, evitando repetir un análisis costoso.
+  \item \textbf{Trazabilidad}: la bitácora de acciones relaciona cada operación con una persona y un momento.
+  \item \textbf{Migración progresiva} desde la base de datos de archivo único original, conservando compatibilidad con los formatos de datos existentes.
+\end{itemize}
+
+\subsection{Usuarios, roles y control de acceso}
+Los usuarios son el otro eje de la gestión. La plataforma separa \emph{quién eres} (autenticación) de \emph{qué puedes hacer} (autorización).
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[node distance=0.8cm]
+  \node[ext] (u) at (0,0) {Persona\\usuaria};
+  \node[box] (l) at (3.4,0) {Pantalla de\\ingreso};
+  \node[ext] (az) at (7.4,1.6) {Portal de identidad\\institucional\\(credencial corporativa)};
+  \node[box] (lo) at (7.4,-1.6) {Acceso administrativo\\local\\(cuentas de servicio)};
+  \node[core] (co) at (11.8,0) {Servicio de coordinación\\valida y emite sesión};
+  \node[box] (ro) at (16.2,0) {Rol asignado\\en base de datos};
+  \node[good] (me) at (20.2,0) {Menú y funciones\\según el rol};
+  \draw[arr] (u) -- (l);
+  \draw[arr] (l) -- (az);
+  \draw[arr] (l) -- (lo);
+  \draw[arr] (az) -- (co);
+  \draw[arr] (lo) -- (co);
+  \draw[arr] (co) -- (ro);
+  \draw[arr] (ro) -- (me);
+\end{tikzpicture}}
+\caption{Flujo de autenticación y autorización.}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{Autenticación institucional}: las personas ingresan con sus credenciales corporativas mediante un protocolo estándar de identidad federada; la plataforma valida lo que el proveedor de identidad emite y mantiene su propia sesión. Así no se crea una cuenta y contraseña adicionales para cada persona.
+  \item \textbf{Acceso administrativo local}: existe para cuentas de servicio, con contraseñas almacenadas de forma protegida.
+  \item \textbf{Roles}: dos perfiles, técnico y administrador, asignados en la base de datos. El perfil administrativo es el único que puede gestionar antenas, sensores, usuarios y parámetros globales.
+  \item \textbf{Gestión de usuarios}: el perfil administrativo crea, modifica y desactiva cuentas, y asigna roles.
+  \item \textbf{Defensa en dos capas}: la interfaz oculta lo que el rol no puede usar, pero la autorización definitiva debe aplicarse en el servicio de coordinación; cada solicitud lleva automáticamente su credencial.
+  \item \textbf{Coherencia entre pestañas}: el inicio y cierre de sesión, y la renovación de credenciales, se propagan entre pestañas abiertas.
+  \item \textbf{Trazabilidad y red privada}: las acciones quedan registradas con usuario y marca de tiempo, y el despliegue en red institucional sin acceso público forma parte del modelo de seguridad.
+\end{itemize}
+
+\subsection{Servicio de análisis (resumen)}
+El análisis espectral es un servicio de apoyo, no el centro de la plataforma. Desde el punto de vista de la plataforma basta saber que:
+\begin{itemize}
+  \item Recibe una medición de espectro (potencia frente a frecuencia) y devuelve \emph{emisiones}: señales detectadas con su frecuencia central, ancho de banda y nivel. Detecta usando un piso de ruido que se adapta localmente, para no confundir ruido con señal.
+  \item Opera en tres modos: listar todas las emisiones, verificar frecuencias específicas, o evaluar cumplimiento.
+  \item En el modo de cumplimiento compara cada emisión con la licencia que le corresponde en el municipio consultado, dentro de tolerancias configurables de frecuencia y ancho de banda, y la potencia contra el valor nominal. Si no hay coincidencia, la emisión queda como \emph{sin licencia asociada}.
+  \item Estima además una intensidad de campo aproximada con un modelo idealizado; no sustituye una medición calibrada en sitio.
+\end{itemize}
+Lo relevante para la plataforma es su \emph{contrato}: se invoca de forma síncrona desde el servicio de coordinación, y su resultado se integra al reporte y se guarda en caché.
+
+\subsection{Reportes}
+Un reporte responde a una pregunta del regulador: \emph{¿lo que se midió en esta campaña coincide con lo autorizado?} Se pide desde la vista de una campaña o desde una alerta asociada a ella, y se calcula, no se archiva de antemano.
+
+\begin{figure}[H]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[font=\small]
+  \node[ext,minimum width=2.4cm] (h0) at (0,0) {Persona\\usuaria};
+  \node[box,minimum width=2.4cm] (h1) at (4.2,0) {Interfaz\\web};
+  \node[core,minimum width=2.6cm] (h2) at (8.6,0) {Servicio de\\coordinación};
+  \node[store,minimum width=2.4cm,minimum height=1.3cm] (h3) at (13,0) {Base de\\datos};
+  \node[box,minimum width=2.4cm] (h4) at (17.2,0) {Servicio de\\análisis};
+  \foreach \x in {0,4.2,8.6,13,17.2} \draw[dashed,gray] (\x,-1.0) -- (\x,-10.6);
+  \draw[msg] (0,-1.6) -- node[lab,above,text width=3.4cm]{Solicita el reporte de\\una campaña} (4.2,-1.6);
+  \draw[msg] (4.2,-2.6) -- node[lab,above,text width=3.6cm]{Petición (espera larga\\permitida)} (8.6,-2.6);
+  \draw[msg] (8.6,-3.6) -- node[lab,above,text width=3.6cm]{Lee mediciones de la\\campaña} (13,-3.6);
+  \draw[msg,dashed] (13,-4.4) -- node[lab,above,text width=3.6cm]{Mediciones} (8.6,-4.4);
+  \node[warn,font=\scriptsize,text width=3.4cm] at (8.6,-5.4) {Valida ubicación normativa (municipio, departamento)};
+  \draw[msg] (8.6,-6.5) -- node[lab,above,text width=3.6cm]{Mediciones y\\ubicación} (17.2,-6.5);
+  \draw[msg,dashed] (17.2,-7.4) -- node[lab,above,text width=3.6cm]{Emisiones y\\evaluación} (8.6,-7.4);
+  \draw[msg] (8.6,-8.3) -- node[lab,above,text width=3.6cm]{Guarda resultado\\en caché} (13,-8.3);
+  \draw[msg,dashed] (8.6,-9.2) -- node[lab,above,text width=3.6cm]{Reporte estructurado} (4.2,-9.2);
+  \draw[msg,dashed] (4.2,-10.1) -- node[lab,above,text width=3.6cm]{Conclusiones\\interpretables} (0,-10.1);
+\end{tikzpicture}}
+\caption{Generación de un reporte de cumplimiento.}
+\end{figure}
+
+\textbf{Qué muestra el reporte.} Un resultado por emisión, expresado en un lenguaje que la persona puede interpretar sin ver el espectro crudo.
+
+\begin{figure}[H]
+\centering
+\resizebox{0.9\linewidth}{!}{%
+\begin{tikzpicture}
+  \node[box,minimum width=3.2cm] (e) at (0,0) {Emisión\\medida};
+  \node[decision] (q) at (4.6,0) {¿Existe\\licencia?};
+  \node[bad,minimum width=3.2cm] (nl) at (9.6,2.2) {Sin licencia\\asociada};
+  \node[decision] (q2) at (9.6,-1.4) {¿Dentro de\\parámetros?};
+  \node[good,minimum width=3.2cm] (ok) at (14.6,0) {Cumple};
+  \node[warn,minimum width=3.2cm] (fp) at (14.6,-2.8) {Fuera de\\parámetros};
+  \draw[arr] (e) -- (q);
+  \draw[arr] (q) -- node[lab,above,sloped]{no} (nl);
+  \draw[arr] (q) -- node[lab,below,sloped]{sí} (q2);
+  \draw[arr] (q2) -- node[lab,above,sloped]{sí} (ok);
+  \draw[arr] (q2) -- node[lab,below,sloped]{no} (fp);
+\end{tikzpicture}}
+\caption{Posibles resultados de cada emisión en un reporte de cumplimiento.}
+\end{figure}
+
+\textbf{Consideraciones de diseño del reporte.}
+\begin{itemize}
+  \item \emph{Costoso por naturaleza}: combina un histórico grande con un análisis. Por eso se extendieron los tiempos de espera a lo largo de toda la cadena y se guarda el resultado por campaña.
+  \item \emph{Dependiente de datos externos}: requiere ubicación normativa y una base de licencias vigente; la calidad del reporte no puede superar la de esas fuentes.
+  \item \emph{Sin tolerancia a fallos del análisis}: es síncrono; si el servicio no responde, el reporte falla sin reintento automático (ver limitaciones).
+  \item \emph{Ligado a la campaña}: la campaña es la unidad de evidencia; sus datos son la entrada de todo reporte.
+\end{itemize}
+
+% =====================================================================
+\section{Despliegue conceptual}
+% =====================================================================
+\begin{figure}[H]
+\centering
+\resizebox{0.9\linewidth}{!}{%
+\begin{tikzpicture}
+  \begin{scope}[on background layer]
+    \node[draw=black!50,rounded corners=6pt,fill=blue!4,fit={(-1,-4.6) (13.2,2.2)},label={[font=\small\bfseries]north west:Servidor institucional privado (contenedores)}] (srv) {};
+  \end{scope}
+  \node[box] (px) at (1.8,0) {Proxy inverso\\(punto de entrada)};
+  \node[box] (fe) at (6,1.1) {Interfaz web\\(archivos est\'aticos)};
+  \node[core] (be) at (6,-1.2) {Servicio de\\coordinaci\'on};
+  \node[box] (an) at (10.8,-1.2) {Servicio de\\an\'alisis};
+  \node[store] (db) at (6,-3.5) {Base de datos\\(series temporales)};
+  \node[ext] (net) at (-3.4,0) {Red interna\\de la entidad};
+  \node[ext] (sn) at (10.8,3.4) {Sensores\\en campo};
+  \draw[arr] (net) -- (px);
+  \draw[arr] (px) -- (fe);
+  \draw[arr] (px) -- node[lab,below,sloped]{API y tiempo real} (be);
+  \draw[arr] (be) -- (an);
+  \draw[arr] (be) -- (db);
+  \draw[arr] (sn) |- (px);
+\end{tikzpicture}}
+\caption{Despliegue conceptual en la infraestructura de la entidad.}
+\end{figure}
+
+Cada pieza se empaqueta como una imagen de contenedor; el servicio de coordinaci\'on y la interfaz usan construcci\'on en dos etapas para obtener im\'agenes livianas. La configuraci\'on (conexi\'on a la base de datos, puertos) se entrega por variables de entorno, de modo que el mismo artefacto se despliega en desarrollo, red privada o producci\'on sin recompilar. La interfaz se sirve con compresi\'on y con cach\'e de larga duraci\'on para archivos versionados. Actualmente la plataforma est\'a en producci\'on en el servidor institucional privado.
+
+% =====================================================================
+\section{Problemas encontrados y ajustes realizados}
+% =====================================================================
+\begin{small}
+\begin{tabularx}{\linewidth}{@{}p{2.8cm}XX@{}}
+\toprule
+\textbf{Problema} & \textbf{Causa} & \textbf{Ajuste y resultado} \\
+\midrule
+Base de datos sin capacidad (bloqueos al acercarse a ~2\,GB) & El motor elegido al inicio no est\'a pensado para series temporales con varios escritores concurrentes. & Migraci\'on a PostgreSQL con soporte de series temporales; se elimin\'o el l\'imite y mejor\'o el rendimiento. \\
+Consulta de campa\~nas de un sensor con duplicados y nombre confuso & Faltaba deduplicar asignaciones y la nomenclatura era inconsistente. & Nombre can\'onico, deduplicaci\'on, filtro por estado y validaci\'on de campos antes de entregar. \\
+Reportes que fallaban por tiempo de espera & Los tiempos por defecto no alcanzaban para consulta hist\'orica m\'as an\'alisis. & Tiempos extendidos y coherentes en servidor y proxy. \\
+Sensores ca\'idos que aparec\'ian como activos & No hab\'ia verificaci\'on de la frescura del \'ultimo reporte. & Tarea peri\'odica que marca desconectados y notifica a la interfaz. \\
+Primera carga lenta de la interfaz & La biblioteca de gr\'aficos iba en el paquete principal. & Divisi\'on de c\'odigo: se carga bajo demanda solo donde se grafica espectro. \\
+Errores de contenido mixto bajo HTTPS & Direcciones absolutas del servicio de coordinaci\'on. & Direcciones relativas resueltas por el proxy inverso. \\
+Sesi\'on inconsistente entre pesta\~nas & Cada pesta\~na gestionaba su estado sin coordinaci\'on. & Revisi\'on del flujo de identidad para propagar inicio y cierre de sesi\'on y la renovaci\'on de credenciales. \\
+\bottomrule
+\end{tabularx}
+\end{small}
+
+\subsection{Aprendizajes}
+\begin{enumerate}
+  \item \textbf{Dimensionar la persistencia seg\'un la carga prevista}, no solo seg\'un la comodidad del desarrollo inicial.
+  \item \textbf{El tiempo real debe ser \emph{push}, no \emph{pull}}: el servidor notifica cuando hay novedades.
+  \item \textbf{Calibrar los tiempos de espera con la operaci\'on m\'as costosa} de toda la cadena (aqu\'i, los reportes).
+  \item \textbf{Separar los canales por tipo de dato} permite tratar cada flujo seg\'un su latencia y formato.
+  \item \textbf{Automatizar el mantenimiento del estado} evita falsos positivos y p\'erdida de confianza en lo que muestra el panel.
+  \item \textbf{Planificar la divisi\'on de c\'odigo desde el inicio} en interfaces con dependencias cient\'ificas pesadas.
+  \item \textbf{Preferir direcciones relativas} para que una misma compilaci\'on funcione en todos los entornos.
+  \item \textbf{Considerar varias pesta\~nas abiertas} al dise\~nar la autenticaci\'on.
+\end{enumerate}
+
+% =====================================================================
+\section{Limitaciones}
+\label{sec:limites}
+% =====================================================================
+\subsection{Arquitectura y operaci\'on}
+\begin{itemize}
+  \item \textbf{Sin alta disponibilidad}: la base de datos opera en una sola instancia, sin r\'eplicas; su ca\'ida detiene toda la plataforma.
+  \item \textbf{Escalamiento vertical}: el servicio de coordinaci\'on es un solo proceso; escalar horizontalmente requerir\'ia un mecanismo compartido de conexiones en tiempo real.
+  \item \textbf{Sin balanceo de carga}: no se contemplan varias r\'eplicas detr\'as del punto de entrada.
+  \item \textbf{Dependencia de la conectividad de los sensores}: una campa\~na nueva puede no llegar hasta el siguiente ciclo de consulta si el sensor pierde conexi\'on.
+  \item \textbf{An\'alisis s\'incrono y sin cola de trabajos}: si el servicio de an\'alisis no est\'a disponible, el reporte falla sin reintentos autom\'aticos.
+  \item \textbf{Crecimiento de tablas}: los datos de espectro y ubicaci\'on a\'un no est\'an particionados como serie temporal y podr\'ian degradarse con el volumen.
+\end{itemize}
+
+\subsection{Interfaz}
+\begin{itemize}
+  \item Optimizada para pantallas de escritorio; no se prioriz\'o el dise\~no m\'ovil.
+  \item Sin modo \emph{offline}: requiere conexi\'on constante con el servicio de coordinaci\'on.
+  \item Los mapas dependen de un servicio externo de teselas; en redes restringidas har\'ia falta uno propio.
+  \item La biblioteca de gr\'aficos sigue siendo pesada; no se evaluaron alternativas m\'as ligeras.
+  \item No hay pruebas automatizadas de interfaz; la validaci\'on es manual.
+  \item Solo est\'a en espa\~nol, sin internacionalizaci\'on.
+\end{itemize}
+
+\subsection{Análisis}
+\begin{itemize}
+  \item El nivel de potencia que reporta el análisis actual es un nivel pico sobre la traza suavizada, no una potencia integrada de canal; y la intensidad de campo es una estimación aproximada con un modelo ideal.
+  \item La calidad del resultado de cumplimiento depende de la calidad y vigencia de la base de licencias.
+\end{itemize}
+
+\subsection{Seguridad}
+Seg\'un la documentaci\'on t\'ecnica de la API, esta no exige autenticaci\'on en todos los endpoints ni aplica limitaci\'on de peticiones, mientras que el dise\~no de interfaz s\'i contempla sesiones, roles e identidad institucional. Conviene verificar que las operaciones sensibles est\'en protegidas en el servidor y no solo en la interfaz. La mitigaci\'on actual es el despliegue en red privada.
+
+% =====================================================================
+\section{Recomendaciones y trabajo futuro}
+% =====================================================================
+\begin{enumerate}
+  \item Introducir alta disponibilidad (r\'eplicas de base de datos) y, si la carga lo exige, escalamiento horizontal con un coordinador compartido para el tiempo real.
+  \item Incorporar una cola de trabajos con reintentos para los reportes.
+  \item Particionar como series temporales los datos de espectro y ubicaci\'on antes de que su volumen sea un problema.
+  \item Evaluar alternativas de graficado m\'as ligeras para el espectro.
+  \item Incorporar pruebas automatizadas de interfaz en los flujos cr\'iticos (autenticaci\'on, monitoreo, campa\~nas).
+  \item A\~nadir cach\'e local para datos de baja variaci\'on y un modo de consulta limitado sin conexi\'on.
+  \item Autohospedar las teselas del mapa.
+  \item Medir el rendimiento percibido por las personas usuarias en producci\'on.
+  \item Definir con claridad qu\'e m\'etrica de potencia respalda cada tipo de reporte, y calibrar la estimaci\'on de intensidad de campo.
+  \item Revisar y reforzar la protecci\'on de las operaciones sensibles en el servidor.
+\end{enumerate}
+
+% =====================================================================
+\section*{Glosario}
+% =====================================================================
+\begin{description}[leftmargin=3.2cm,style=nextline]
+  \item[Espectro radioel\'ectrico] Conjunto de frecuencias usadas para comunicaciones inal\'ambricas.
+  \item[Sensor RF] Equipo de campo que mide el espectro y reporta a la plataforma.
+  \item[PSD / espectro de potencia] Distribuci\'on de la potencia en funci\'on de la frecuencia.
+  \item[Waterfall] Gr\'afica que muestra el espectro a lo largo del tiempo.
+  \item[Piso de ruido] Nivel de potencia de fondo por debajo del cual no hay se\~nal \'util.
+  \item[Emisi\'on] Se\~nal detectada, caracterizada por frecuencia central, ancho de banda y nivel.
+  \item[Campa\~na] Medici\'on planificada con par\'ametros, calendario y sensores asignados.
+  \item[Licencia] Autorizaci\'on que fija frecuencia, ancho de banda y potencia de un emisor.
+  \item[Cumplimiento] Coincidencia de una emisi\'on medida con las condiciones de su licencia, dentro de tolerancias.
+  \item[RNI] Radiaciones no ionizantes; aqu\'i, la estimaci\'on de intensidad de campo asociada a una emisi\'on.
+  \item[Series temporales] Datos ordenados en el tiempo que crecen de forma continua.
+  \item[Proxy inverso] Punto de entrada que reparte el tr\'afico entre los servicios internos.
+  \item[Identidad federada] Inicio de sesi\'on con las credenciales de la organizaci\'on.
+\end{description}
+
+% =====================================================================
+\section*{Nota sobre las fuentes y el alcance de este documento}
+% =====================================================================
+Este documento se elabor\'o a partir de la documentaci\'on conceptual y t\'ecnica existente del proyecto (descripciones de la plataforma, de la interfaz, del servicio de coordinaci\'on, del an\'alisis, del modelo de datos y de su despliegue). El proyecto no cuenta con un documento formal de objetivos; por ello, el prop\'osito, los objetivos espec\'ificos y el p\'ublico objetivo se \emph{reconstruyeron} a partir de las funciones documentadas. Las razones de dise\~no declaradas expresamente por el proyecto se presentan como tales; las dem\'as se marcaron como \emph{razonamiento inferido}. Los diagramas son representaciones conceptuales, no especificaciones exactas; en particular, las transiciones entre estados de campa\~na se muestran de forma t\'ipica. Se excluy\'o deliberadamente el nodo sensor de campo.
+
+\end{document}

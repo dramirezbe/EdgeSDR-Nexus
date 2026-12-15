@@ -137,3 +137,10 @@ coverage/
 *.atl/
 # Local Pi runtime state
 .atl/
+
+# LaTeX build artifacts (context/conceptual)
+#---------------------
+context/conceptual/*.aux
+context/conceptual/*.log
+context/conceptual/*.toc
+context/conceptual/*.out
